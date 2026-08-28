@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StarData
   bodyName: 
   rotationPeriodHours: 10000
-  visualDiameter: 300
+  visualDiameter: 500
   realDiameterAU: 0.0093
   sphereResolution: 64
   highlightColor: {r: 1, g: 0.7910179, b: 0, a: 1}

@@ -11,6 +11,11 @@ public class RingData
 
 public abstract class CelestialBodyData : ScriptableObject
 {
+    
+    [Header("Quadrantes (navegação de espaço próximo)")]
+    [Range(1, 6)]
+    public int quadrantCount = 6;
+    
     public string bodyName;
     public float rotationPeriodHours = 24f;
 
