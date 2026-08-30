@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 21e0692600a3a774184803a2154ecfbd, type: 3}
   m_Name: Moon
   m_EditorClassIdentifier: Assembly-CSharp::MoonData
+  quadrantCount: 3
   bodyName: 
   rotationPeriodHours: 240
   visualDiameter: 2

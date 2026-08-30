@@ -12,11 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6d15a2b1d24af5b4998ae6841b1c1915, type: 3}
   m_Name: Sun
   m_EditorClassIdentifier: Assembly-CSharp::StarData
+  quadrantCount: 1
   bodyName: 
   rotationPeriodHours: 10000
   visualDiameter: 500
   realDiameterAU: 0.0093
-  sphereResolution: 64
+  sphereResolution: 96
   highlightColor: {r: 1, g: 0.7910179, b: 0, a: 1}
   rings: []
   starColor: {r: 1, g: 0.90997016, b: 0.6273585, a: 1}

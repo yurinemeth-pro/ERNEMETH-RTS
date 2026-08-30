@@ -12,12 +12,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f03ff6b22e324349b3949bfea83f488, type: 3}
   m_Name: Mars
   m_EditorClassIdentifier: Assembly-CSharp::PlanetData
-  planetName: 
-  orbitalRadiusAU: 1.52
-  orbitalPeriodDays: 687
-  startingAngleDegrees: 0
+  quadrantCount: 2
+  bodyName: 
   rotationPeriodHours: 24
   visualDiameter: 5.3
   realDiameterAU: 0.0000453
   sphereResolution: 64
   highlightColor: {r: 1, g: 0.3254717, b: 0.3254717, a: 1}
+  rings: []
+  orbitalRadiusAU: 1.52
+  orbitalPeriodDays: 687
+  startingAngleDegrees: 0

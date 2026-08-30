@@ -173,7 +173,7 @@ public class OrbitalBody : MonoBehaviour
 
         float diameter = settings.useRealisticScale
             ? data.realDiameterAU * settings.unitsPerAU
-            : data.visualDiameter;
+            : data.visualDiameter * settings.sizeMultiplier;
         transform.localScale = new Vector3(diameter, diameter, 1f);
 
         mainCam = Camera.main;

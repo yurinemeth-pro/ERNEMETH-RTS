@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f03ff6b22e324349b3949bfea83f488, type: 3}
   m_Name: Mercury
   m_EditorClassIdentifier: Assembly-CSharp::PlanetData
+  quadrantCount: 3
   bodyName: 
   rotationPeriodHours: 24
   visualDiameter: 3.8
