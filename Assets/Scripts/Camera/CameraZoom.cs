@@ -12,10 +12,12 @@ public class CameraZoom : MonoBehaviour
     [Header("Pan (arrastar com o botão do meio)")]
     public int panMouseButton = 2;
 
-    [Header("Foco em planeta (clique)")]
-    public Transform referencePlanet;
-    public float zoomPadding = 1.6f;
+    [Header("Foco em planeta (clique) — zoom relativo ao tamanho do objeto")]
+    [Range(0.05f, 0.9f)] public float screenFillFraction = 0.35f; // fração da altura da tela que o objeto deve ocupar
     public float focusTransitionDuration = 1f;
+
+    [Header("Início do jogo")]
+    public OrbitalBody startFocusBody; // arraste a Terra aqui — jogo já começa focado nela
 
     [Header("Tolerância de clique/hover (ajustável)")]
     public float bodyToleranceMultiplier = 1.2f;
@@ -23,13 +25,13 @@ public class CameraZoom : MonoBehaviour
     public float ringToleranceFactor = 0.03f;
     public float ringMinTolerance = 0.6f;
 
-    [Header("Quadrantes (espaço próximo do planeta travado)")]
-    private const float quadrantRadiusMultiplier = 1f; // reduzido — ajuste aqui direto no código se precisar
+    [Header("Quadrantes — linhas radiais discretas (sem preenchimento)")]
+    private const float quadrantRadiusMultiplier = 1.15f; // ajuste aqui no código
     public float quadrantZoomMultiplier = 0.35f;
     public float quadrantCenterOffsetFactor = 0.55f;
-    public Color quadrantFogColor = new Color(1f, 0.85f, 0.3f, 1f);
-    [Range(0f, 1f)] public float quadrantFogMaxAlpha = 0.22f;
-    public float quadrantFogFadeSpeed = 6f;
+    public Color quadrantLineColor = new Color(0.5f, 0.9f, 0.85f, 0.8f);
+    public float quadrantLineFadeSpeed = 6f;
+    public float quadrantLinePixelWidth = 1.5f;
 
     private Camera cam;
     private float targetZoom;
@@ -40,22 +42,25 @@ public class CameraZoom : MonoBehaviour
     private OrbitalBody lockedBody;
     private OrbitalBody hoveredBody;
 
-    private bool quadrantModeActive;
     private int hoveredQuadrant = -1;
     private int selectedQuadrant = -1;
     private Vector2 selectedQuadrantDirection;
     private float selectedQuadrantOffset;
 
-    private GameObject fogObj;
-    private Mesh fogMesh;
-    private MeshRenderer fogRenderer;
-    private float fogAlpha;
-    private int fogDisplayedQuadrant = -1;
+    private LineRenderer lineA;
+    private LineRenderer lineB;
+    private float lineAlpha;
+    private int displayedQuadrant = -1;
 
     void Start()
     {
         cam = GetComponent<Camera>();
         targetZoom = cam.orthographicSize;
+
+        if (startFocusBody != null)
+        {
+            FocusOnPlanet(startFocusBody, instant: true);
+        }
     }
 
     void Update()
@@ -66,7 +71,7 @@ public class CameraZoom : MonoBehaviour
         HandleClick();
         HandlePan();
         HandleFollow();
-        HandleQuadrants();
+        HandleQuadrantVisuals();
     }
 
     void HandleZoom()
@@ -131,7 +136,18 @@ public class CameraZoom : MonoBehaviour
         return closest;
     }
 
-        int GetQuadrantUnderMouse()
+    bool CanHaveQuadrants(OrbitalBody body)
+    {
+        return body != null && !(body.data is StarData);
+    }
+
+    float GetQuadrantRadius()
+    {
+        if (lockedBody == null) return 0f;
+        return lockedBody.transform.localScale.x * quadrantRadiusMultiplier;
+    }
+
+    int GetQuadrantUnderMouse()
     {
         if (lockedBody == null || !CanHaveQuadrants(lockedBody)) return -1;
 
@@ -152,9 +168,9 @@ public class CameraZoom : MonoBehaviour
 
     void HandleHover()
     {
-        // Hover de planetas fica pausado só quando o mouse está DENTRO da faixa de quadrante ativa —
-        // fora dela, continua podendo destacar outros corpos normalmente.
-        if (quadrantModeActive && GetQuadrantUnderMouse() >= 0)
+        bool overQuadrant = lockedBody != null && GetQuadrantUnderMouse() >= 0;
+
+        if (overQuadrant)
         {
             if (hoveredBody != null)
             {
@@ -178,7 +194,7 @@ public class CameraZoom : MonoBehaviour
     {
         if (!Input.GetMouseButtonDown(0)) return;
 
-        if (quadrantModeActive)
+        if (lockedBody != null)
         {
             int q = GetQuadrantUnderMouse();
             if (q >= 0)
@@ -186,18 +202,16 @@ public class CameraZoom : MonoBehaviour
                 TryClickQuadrant(q);
                 return;
             }
-            // clique fora da faixa: não intercepta — cai pra lógica normal abaixo,
-            // permitindo trocar de planeta mesmo com quadrantes ativos.
         }
 
         OrbitalBody closest = FindClosestBodyToMouse(lockedBody);
         if (closest != null)
         {
-            FocusOnPlanet(closest);
+            FocusOnPlanet(closest, instant: false);
         }
     }
 
-    void FocusOnPlanet(OrbitalBody body)
+    void FocusOnPlanet(OrbitalBody body, bool instant)
     {
         if (hoveredBody != null)
         {
@@ -205,25 +219,32 @@ public class CameraZoom : MonoBehaviour
             hoveredBody = null;
         }
 
-        ResetQuadrantState();
-
         lockedBody = body;
+        selectedQuadrant = -1;
+        displayedQuadrant = -1;
+        lineAlpha = 0f;
 
-        float focusZoom = referencePlanet != null
-            ? referencePlanet.localScale.x * zoomPadding
-            : cam.orthographicSize;
-
-        focusZoom = Mathf.Clamp(focusZoom, minZoom, maxZoom);
+        // Zoom relativo: o objeto ocupa sempre a mesma fração da altura da tela, não importa o tamanho real dele
+        float diameter = body.transform.localScale.x;
+        float focusZoom = Mathf.Clamp(diameter / (2f * screenFillFraction), minZoom, maxZoom);
         targetZoom = focusZoom;
 
         StopAllCoroutines();
-        StartCoroutine(TransitionTo(() => lockedBody.transform.position, focusZoom, () =>
+
+        if (instant)
         {
-            quadrantModeActive = CanHaveQuadrants(lockedBody);
-        }));
+            cam.orthographicSize = focusZoom;
+            Vector3 pos = body.transform.position;
+            transform.position = new Vector3(pos.x, pos.y, transform.position.z);
+            isTransitioning = false;
+        }
+        else
+        {
+            StartCoroutine(TransitionTo(() => lockedBody.transform.position, focusZoom));
+        }
     }
 
-    IEnumerator TransitionTo(System.Func<Vector3> getTargetPos, float targetZoomValue, System.Action onComplete)
+    IEnumerator TransitionTo(System.Func<Vector3> getTargetPos, float targetZoomValue)
     {
         isTransitioning = true;
 
@@ -245,92 +266,6 @@ public class CameraZoom : MonoBehaviour
         }
 
         isTransitioning = false;
-        onComplete?.Invoke();
-    }
-
-    float GetQuadrantRadius()
-    {
-        if (lockedBody == null) return 0f;
-        return lockedBody.transform.localScale.x * quadrantRadiusMultiplier;
-    }
-
-    void EnsureFogObject()
-    {
-        if (fogObj != null) return;
-
-        fogObj = new GameObject("QuadrantFog");
-        MeshFilter mf = fogObj.AddComponent<MeshFilter>();
-        fogRenderer = fogObj.AddComponent<MeshRenderer>();
-        fogMesh = new Mesh();
-        mf.mesh = fogMesh;
-        fogRenderer.material = new Material(Shader.Find("Sprites/Default"));
-    }
-
-        void UpdateFogMesh(int quadrantIndex)
-    {
-        if (lockedBody == null || quadrantIndex < 0) return;
-
-        int count = Mathf.Clamp(lockedBody.data.quadrantCount, 1, 6);
-        float sliceSize = 360f / count;
-        float startAngle = quadrantIndex * sliceSize * Mathf.Deg2Rad;
-        float endAngle = (quadrantIndex + 1) * sliceSize * Mathf.Deg2Rad;
-        float radius = GetQuadrantRadius();
-
-        const int arcSegments = 16;
-        Vector3[] vertices = new Vector3[arcSegments + 2];
-        Color[] colors = new Color[arcSegments + 2];
-        int[] triangles = new int[arcSegments * 3];
-
-        vertices[0] = Vector3.zero;
-        colors[0] = new Color(quadrantFogColor.r, quadrantFogColor.g, quadrantFogColor.b, fogAlpha * 0.3f);
-
-        for (int i = 0; i <= arcSegments; i++)
-        {
-            float t = (float)i / arcSegments;
-            float angle = Mathf.Lerp(startAngle, endAngle, t);
-            vertices[i + 1] = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
-            colors[i + 1] = new Color(quadrantFogColor.r, quadrantFogColor.g, quadrantFogColor.b, fogAlpha);
-        }
-
-        for (int i = 0; i < arcSegments; i++)
-        {
-            triangles[i * 3] = 0;
-            triangles[i * 3 + 1] = i + 1;
-            triangles[i * 3 + 2] = i + 2;
-        }
-
-        fogMesh.Clear();
-        fogMesh.vertices = vertices;
-        fogMesh.colors = colors;
-        fogMesh.triangles = triangles;
-        fogMesh.RecalculateBounds();
-
-        fogObj.transform.position = lockedBody.transform.position;
-    }
-
-    void HandleQuadrants()
-    {
-        if (lockedBody == null) return;
-
-        hoveredQuadrant = quadrantModeActive ? GetQuadrantUnderMouse() : -1;
-
-        float target = hoveredQuadrant >= 0 ? quadrantFogMaxAlpha : 0f;
-        fogAlpha = Mathf.MoveTowards(fogAlpha, target, Time.deltaTime * quadrantFogFadeSpeed);
-
-        if (hoveredQuadrant >= 0) fogDisplayedQuadrant = hoveredQuadrant;
-
-        bool shouldShow = fogAlpha > 0.001f && fogDisplayedQuadrant >= 0;
-
-        if (shouldShow)
-        {
-            EnsureFogObject();
-            fogRenderer.enabled = true;
-            UpdateFogMesh(fogDisplayedQuadrant);
-        }
-        else if (fogRenderer != null)
-        {
-            fogRenderer.enabled = false;
-        }
     }
 
     void TryClickQuadrant(int quadrant)
@@ -343,10 +278,7 @@ public class CameraZoom : MonoBehaviour
         selectedQuadrantDirection = new Vector2(Mathf.Cos(bisector), Mathf.Sin(bisector));
         selectedQuadrantOffset = GetQuadrantRadius() * quadrantCenterOffsetFactor;
 
-        quadrantModeActive = false;
-
-        if (fogRenderer != null) fogRenderer.enabled = false;
-        fogAlpha = 0f;
+        // NÃO desligamos mais a detecção de quadrante aqui — é isso que permite escolher outro depois
 
         float nextZoom = Mathf.Clamp(cam.orthographicSize * quadrantZoomMultiplier, minZoom, maxZoom);
         targetZoom = nextZoom;
@@ -354,20 +286,78 @@ public class CameraZoom : MonoBehaviour
         Vector3 QuadrantTarget() => lockedBody.transform.position + (Vector3)(selectedQuadrantDirection * selectedQuadrantOffset);
 
         StopAllCoroutines();
-        StartCoroutine(TransitionTo(QuadrantTarget, nextZoom, () =>
-        {
-            Debug.Log(lockedBody.data.bodyName + " — Quadrante " + selectedQuadrant + " selecionado");
-        }));
+        StartCoroutine(TransitionTo(QuadrantTarget, nextZoom));
     }
 
-    void ResetQuadrantState()
+    void EnsureLines()
     {
-        quadrantModeActive = false;
-        hoveredQuadrant = -1;
-        selectedQuadrant = -1;
-        fogDisplayedQuadrant = -1;
-        fogAlpha = 0f;
-        if (fogRenderer != null) fogRenderer.enabled = false;
+        if (lineA != null) return;
+
+        lineA = CreateLine("QuadrantBoundaryA");
+        lineB = CreateLine("QuadrantBoundaryB");
+    }
+
+    LineRenderer CreateLine(string name)
+    {
+        GameObject obj = new GameObject(name);
+        LineRenderer line = obj.AddComponent<LineRenderer>();
+        line.positionCount = 2;
+        line.useWorldSpace = true;
+        line.material = new Material(Shader.Find("Sprites/Default"));
+        return line;
+    }
+
+    void HandleQuadrantVisuals()
+    {
+        if (lockedBody == null || !CanHaveQuadrants(lockedBody))
+        {
+            if (lineA != null) { lineA.enabled = false; lineB.enabled = false; }
+            return;
+        }
+
+        hoveredQuadrant = GetQuadrantUnderMouse();
+
+        float target = hoveredQuadrant >= 0 ? 1f : 0f;
+        lineAlpha = Mathf.MoveTowards(lineAlpha, target, Time.deltaTime * quadrantLineFadeSpeed);
+
+        if (hoveredQuadrant >= 0) displayedQuadrant = hoveredQuadrant;
+
+        bool show = lineAlpha > 0.001f && displayedQuadrant >= 0;
+
+        if (!show)
+        {
+            if (lineA != null) { lineA.enabled = false; lineB.enabled = false; }
+            return;
+        }
+
+        EnsureLines();
+        lineA.enabled = true;
+        lineB.enabled = true;
+
+        int count = Mathf.Clamp(lockedBody.data.quadrantCount, 1, 6);
+        float sliceSize = 360f / count;
+        float angleA = displayedQuadrant * sliceSize * Mathf.Deg2Rad;
+        float angleB = (displayedQuadrant + 1) * sliceSize * Mathf.Deg2Rad;
+
+        Vector3 center = lockedBody.transform.position;
+        float radius = GetQuadrantRadius();
+
+        Vector3 edgeA = center + new Vector3(Mathf.Cos(angleA), Mathf.Sin(angleA), 0f) * radius;
+        Vector3 edgeB = center + new Vector3(Mathf.Cos(angleB), Mathf.Sin(angleB), 0f) * radius;
+
+        lineA.SetPosition(0, center);
+        lineA.SetPosition(1, edgeA);
+        lineB.SetPosition(0, center);
+        lineB.SetPosition(1, edgeB);
+
+        float width = quadrantLinePixelWidth * cam.orthographicSize * 0.0015f;
+        Color c = quadrantLineColor;
+        c.a = quadrantLineColor.a * lineAlpha;
+
+        lineA.startWidth = width; lineA.endWidth = width;
+        lineB.startWidth = width; lineB.endWidth = width;
+        lineA.startColor = c; lineA.endColor = c;
+        lineB.startColor = c; lineB.endColor = c;
     }
 
     void HandlePan()
@@ -377,7 +367,9 @@ public class CameraZoom : MonoBehaviour
             dragOrigin = GetMouseWorldPosition();
             isDragging = true;
             lockedBody = null;
-            ResetQuadrantState();
+            selectedQuadrant = -1;
+            displayedQuadrant = -1;
+            lineAlpha = 0f;
             StopAllCoroutines();
             isTransitioning = false;
         }
@@ -408,10 +400,5 @@ public class CameraZoom : MonoBehaviour
             Vector3 pos = lockedBody.transform.position;
             transform.position = new Vector3(pos.x, pos.y, transform.position.z);
         }
-    }
-
-    bool CanHaveQuadrants(OrbitalBody body)
-    {
-        return body != null && !(body.data is StarData);
     }
 }

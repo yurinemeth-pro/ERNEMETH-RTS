@@ -71,6 +71,9 @@ public class OrbitalBody : MonoBehaviour
             }
         }
 
+        if (vertices.Length > 65000)
+        mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32; 
+
         mesh.vertices = vertices;
         mesh.uv = uv;
         mesh.triangles = triangles;
@@ -78,6 +81,7 @@ public class OrbitalBody : MonoBehaviour
 
         GetComponent<MeshFilter>().mesh = mesh;
     }
+  
 
     LineRenderer CreateLineObject(string objName)
     {
