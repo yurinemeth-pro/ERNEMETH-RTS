@@ -22,14 +22,40 @@ public class OrbitalBody : MonoBehaviour
     public float OrbitRadiusWorld { get; private set; }
     public Vector3 OrbitCenterPosition => orbitCenter != null ? orbitCenter.position : Vector3.zero;
 
+    public Vector3 GetOrbitPositionAtDate(System.DateTime date)
+    {
+        if (orbitData == null || settings == null) return transform.position;
+
+        System.DateTime epoch = clock != null
+            ? new System.DateTime(clock.startYear, clock.startMonth, clock.startDay)
+            : date;
+        double daysElapsed = (date - epoch).TotalDays;
+        float degreesPerDay = orbitData.orbitalPeriodDays > 0f
+            ? 360f / orbitData.orbitalPeriodDays
+            : 0f;
+        float angle = (orbitData.startingAngleDegrees + (float)(degreesPerDay * daysElapsed)) * Mathf.Deg2Rad;
+        float radius = orbitData.orbitalRadiusAU * settings.unitsPerAU;
+        Vector3 center = Vector3.zero;
+        if (orbitCenter != null)
+        {
+            OrbitalBody parentBody = orbitCenter.GetComponent<OrbitalBody>();
+            center = parentBody != null ? parentBody.GetOrbitPositionAtDate(date) : orbitCenter.position;
+        }
+        return center + new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
+    }
+
     private LineRenderer orbitLine;
     private LineRenderer highlightLine;
+    private LineRenderer focusVignetteLine;
     private MeshRenderer markerRenderer;
     private Material markerMaterial;
     private Camera mainCam;
     private Renderer rend;
     private bool isHighlighted;
+    private bool orbitIsFocused;
     private float highlightAmount;
+    private float focusVignetteAmount;
+    private float orbitVisibility = 1f;
     private OrbitingBodyData orbitData;
 
     void GenerateSphere(int resolution)
@@ -135,6 +161,7 @@ public class OrbitalBody : MonoBehaviour
 
         markerMaterial = new Material(Shader.Find("Sprites/Default"));
         markerRenderer.material = markerMaterial;
+        markerRenderer.sortingOrder = 5;
 
         markerRenderer.enabled = false;
     }
@@ -167,6 +194,10 @@ public class OrbitalBody : MonoBehaviour
 
             highlightLine = CreateLineObject(data.bodyName + "_OrbitHighlight");
             highlightLine.positionCount = orbitSegments;
+
+            focusVignetteLine = CreateLineObject(data.bodyName + "_FocusVignette");
+            focusVignetteLine.positionCount = orbitSegments;
+            focusVignetteLine.sortingOrder = 18;
         }
         else
         {
@@ -189,26 +220,27 @@ public class OrbitalBody : MonoBehaviour
 
         double daysElapsed = (clock.CurrentDate - new System.DateTime(clock.startYear, clock.startMonth, clock.startDay)).TotalDays;
 
-        float rotationDegreesPerDay = data.rotationPeriodHours > 0f ? 360f / (data.rotationPeriodHours / 24f) : 0f;
-        float currentRotation = (float)(rotationDegreesPerDay * daysElapsed) % 360f;
-        transform.rotation = Quaternion.Euler(0f, 0f, currentRotation);
-
-        Vector3 centerPos = orbitCenter != null ? orbitCenter.position : Vector3.zero;
+        if (clock == null || !clock.IsCinematicTimeline)
+        {
+            float rotationDegreesPerDay = data.rotationPeriodHours > 0f
+                ? 360f / (data.rotationPeriodHours / 24f)
+                : 0f;
+            float currentRotation = (float)(rotationDegreesPerDay * daysElapsed) % 360f;
+            transform.rotation = Quaternion.Euler(0f, 0f, currentRotation);
+        }
 
         if (orbitData != null)
         {
-            float degreesPerDay = orbitData.orbitalPeriodDays > 0f ? 360f / orbitData.orbitalPeriodDays : 0f;
-            float currentAngle = orbitData.startingAngleDegrees + (float)(degreesPerDay * daysElapsed);
-            float angleRad = currentAngle * Mathf.Deg2Rad;
-
-            float x = Mathf.Cos(angleRad) * OrbitRadiusWorld;
-            float y = Mathf.Sin(angleRad) * OrbitRadiusWorld;
-
-            transform.position = centerPos + new Vector3(x, y, 0f);
+            Vector3 orbitPosition = GetOrbitPositionAtDate(clock.CurrentDate);
+            transform.position = new Vector3(orbitPosition.x, orbitPosition.y, transform.position.z);
         }
 
         float target = isHighlighted ? 1f : 0f;
         highlightAmount = Mathf.MoveTowards(highlightAmount, target, Time.deltaTime * highlightFadeSpeed);
+        float focusTarget = orbitIsFocused ? 1f : 0f;
+        focusVignetteAmount = Mathf.MoveTowards(focusVignetteAmount, focusTarget, Time.deltaTime * highlightFadeSpeed);
+        float orbitTarget = orbitIsFocused ? 0f : 1f;
+        orbitVisibility = Mathf.MoveTowards(orbitVisibility, orbitTarget, Time.deltaTime * highlightFadeSpeed);
 
         if (rend != null && !(data is StarData))
         {
@@ -225,14 +257,15 @@ public class OrbitalBody : MonoBehaviour
             float width = orbitLinePixelWidth * mainCam.orthographicSize * 0.0015f;
             orbitLine.startWidth = width;
             orbitLine.endWidth = width;
-            Color lineColor = new Color(1f, 1f, 1f, settings.orbitLineOpacity);
+            Color lineColor = new Color(1f, 1f, 1f, settings.orbitLineOpacity * orbitVisibility);
             orbitLine.startColor = lineColor;
             orbitLine.endColor = lineColor;
+            orbitLine.enabled = orbitVisibility > 0.001f;
         }
 
         if (highlightLine != null)
         {
-            bool visible = highlightAmount > 0.001f;
+            bool visible = highlightAmount > 0.001f && !orbitIsFocused;
             highlightLine.enabled = visible;
 
             if (visible)
@@ -250,20 +283,54 @@ public class OrbitalBody : MonoBehaviour
             }
         }
 
+        if (focusVignetteLine != null)
+        {
+            focusVignetteLine.enabled = focusVignetteAmount > 0.001f;
+            if (focusVignetteLine.enabled)
+            {
+                float diameter = transform.localScale.x;
+                float width = mainCam.orthographicSize * 0.0024f;
+                Vector3 focusCenter = transform.position;
+                focusCenter.z -= diameter * 0.56f;
+                UpdateCirclePoints(focusVignetteLine, focusCenter, diameter * 0.5f + width * 0.5f, orbitSegments);
+                focusVignetteLine.startWidth = width;
+                focusVignetteLine.endWidth = width;
+
+                Color focusColor = data.highlightColor;
+                focusColor.a = focusVignetteAmount * 0.58f;
+                focusVignetteLine.startColor = focusColor;
+                focusVignetteLine.endColor = focusColor;
+            }
+        }
+
         // Marcador circular preenchido, tamanho constante na tela
         if (markerRenderer != null)
         {
-            bool visible = highlightAmount > 0.001f;
+            float projectedPlanetPixels = mainCam != null
+                ? transform.localScale.x * mainCam.pixelHeight /
+                    (2f * Mathf.Max(0.01f, mainCam.orthographicSize))
+                : float.MaxValue;
+            bool showHighlight = highlightAmount > 0.001f;
+            bool showDistantColor = orbitData != null && projectedPlanetPixels < 8f;
+            bool visible = showHighlight || showDistantColor;
             markerRenderer.enabled = visible;
 
             if (visible)
             {
-                float markerDiameter = markerPixelSize * mainCam.orthographicSize * 0.002f;
-                markerRenderer.transform.position = transform.position + new Vector3(0f, 0f, -1f); // ligeiramente à frente do planeta
+                float markerPixels = showHighlight ? markerPixelSize : 4f;
+                float markerDiameter = mainCam != null
+                    ? markerPixels * (2f * mainCam.orthographicSize / Mathf.Max(1, mainCam.pixelHeight))
+                    : markerPixels * 0.01f;
+                float markerZ = mainCam != null && showDistantColor && !showHighlight
+                    ? mainCam.transform.position.z + mainCam.nearClipPlane + 0.08f
+                    : transform.position.z - transform.localScale.x * 0.56f;
+                markerRenderer.transform.position = new Vector3(transform.position.x, transform.position.y, markerZ);
                 markerRenderer.transform.localScale = Vector3.one * markerDiameter;
 
-                Color mColor = data.highlightColor;
-                mColor.a = highlightAmount * markerMaxOpacity;
+                Color mColor = showDistantColor && !showHighlight
+                    ? data.color
+                    : data.highlightColor;
+                mColor.a = showHighlight ? highlightAmount * markerMaxOpacity : 0.9f;
                 markerMaterial.color = mColor;
             }
         }
@@ -282,5 +349,31 @@ public class OrbitalBody : MonoBehaviour
     public void SetHighlighted(bool state)
     {
         isHighlighted = state;
+    }
+
+    public void SetOrbitFocused(bool state)
+    {
+        orbitIsFocused = state;
+    }
+
+    void OnDestroy()
+    {
+        DestroyLineObject(orbitLine);
+        DestroyLineObject(highlightLine);
+        DestroyLineObject(focusVignetteLine);
+        if (markerRenderer != null)
+        {
+            MeshFilter markerFilter = markerRenderer.GetComponent<MeshFilter>();
+            if (markerFilter != null && markerFilter.mesh != null) Destroy(markerFilter.mesh);
+            Destroy(markerRenderer.gameObject);
+        }
+        if (markerMaterial != null) Destroy(markerMaterial);
+    }
+
+    void DestroyLineObject(LineRenderer line)
+    {
+        if (line == null) return;
+        if (line.material != null) Destroy(line.material);
+        Destroy(line.gameObject);
     }
 }

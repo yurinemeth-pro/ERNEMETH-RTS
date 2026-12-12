@@ -1,13 +1,16 @@
 using UnityEngine;
 using System.Collections;
+using System;
+using System.Collections.Generic;
 
 public class CameraZoom : MonoBehaviour
 {
+    public event Action<OrbitalBody, int, Vector3> QuadrantSelected;
     [Header("Zoom (multiplicativo, suave)")]
     public float zoomSpeed = 0.15f;
     public float zoomSmoothSpeed = 8f;
     public float minZoom = 2f;
-    public float maxZoom = 4000f;
+    public float maxZoom = 40000000f;
 
     [Header("Pan (arrastar com o botão do meio)")]
     public int panMouseButton = 2;
@@ -41,23 +44,42 @@ public class CameraZoom : MonoBehaviour
     private bool isDragging;
     private OrbitalBody lockedBody;
     private OrbitalBody hoveredBody;
+    private Transform followTarget;
 
     private int hoveredQuadrant = -1;
     private int selectedQuadrant = -1;
+    private OrbitalBody campaignTargetBody;
+    private int campaignTargetQuadrant = -1;
     private Vector2 selectedQuadrantDirection;
     private float selectedQuadrantOffset;
 
-    private LineRenderer lineA;
-    private LineRenderer lineB;
+    private readonly List<LineRenderer> quadrantLines = new List<LineRenderer>(6);
+    private OrbitalBody orbitSuppressedBody;
     private float lineAlpha;
     private int displayedQuadrant = -1;
+
+    public OrbitalBody FocusedBody => lockedBody;
+    public bool IsTransitioning => isTransitioning;
 
     void Start()
     {
         cam = GetComponent<Camera>();
         targetZoom = cam.orthographicSize;
 
-        if (startFocusBody != null)
+        if (GameLaunchContext.Mode == GameLaunchMode.Story)
+        {
+            float systemRadius = 0f;
+            OrbitalBody[] bodies = FindObjectsOfType<OrbitalBody>();
+            foreach (OrbitalBody body in bodies)
+            {
+                if (body.data is OrbitingBodyData orbitData && body.settings != null)
+                    systemRadius = Mathf.Max(systemRadius, orbitData.orbitalRadiusAU * body.settings.unitsPerAU);
+            }
+
+            float aspect = Mathf.Max(0.1f, cam.aspect);
+            ShowSystemOverview(Vector3.zero, Mathf.Max(cam.orthographicSize, systemRadius * 1.12f / Mathf.Min(1f, aspect)));
+        }
+        else if (startFocusBody != null)
         {
             FocusOnPlanet(startFocusBody, instant: true);
         }
@@ -70,12 +92,18 @@ public class CameraZoom : MonoBehaviour
         HandleHover();
         HandleClick();
         HandlePan();
-        HandleFollow();
         HandleQuadrantVisuals();
+    }
+
+    void LateUpdate()
+    {
+        HandleFollow();
     }
 
     void HandleZoom()
     {
+        if (isTransitioning) return;
+
         float scrollInput = Input.GetAxis("Mouse ScrollWheel");
         if (scrollInput != 0f)
         {
@@ -147,6 +175,61 @@ public class CameraZoom : MonoBehaviour
         return lockedBody.transform.localScale.x * quadrantRadiusMultiplier;
     }
 
+    Vector2 GetQuadrantDirection(OrbitalBody body, int quadrant)
+    {
+        int count = Mathf.Clamp(body.data.quadrantCount, 1, 6);
+        float sliceSize = 360f / count;
+        float bisector = (quadrant + 0.5f) * sliceSize * Mathf.Deg2Rad;
+        return new Vector2(Mathf.Cos(bisector), Mathf.Sin(bisector));
+    }
+
+    public int GetRandomQuadrantFacingDirection(OrbitalBody body, Vector2 direction)
+    {
+        if (body == null) return 0;
+
+        Vector2 targetDirection = direction.sqrMagnitude > 0.001f ? direction.normalized : Vector2.left;
+        int count = Mathf.Clamp(body.data.quadrantCount, 1, 6);
+        List<int> candidates = new List<int>(count);
+        int bestQuadrant = 0;
+        float bestAlignment = -Mathf.Infinity;
+
+        for (int quadrant = 0; quadrant < count; quadrant++)
+        {
+            float alignment = Vector2.Dot(GetQuadrantDirection(body, quadrant), targetDirection);
+            if (alignment > bestAlignment)
+            {
+                bestAlignment = alignment;
+                bestQuadrant = quadrant;
+            }
+            if (alignment >= 0f) candidates.Add(quadrant);
+        }
+
+        return candidates.Count > 0
+            ? candidates[UnityEngine.Random.Range(0, candidates.Count)]
+            : bestQuadrant;
+    }
+
+    public Vector3 GetQuadrantTargetPoint(OrbitalBody body, int quadrant)
+    {
+        if (body == null) return Vector3.zero;
+        Vector2 direction = GetQuadrantDirection(body, quadrant);
+        float radius = body.transform.localScale.x * quadrantRadiusMultiplier;
+        return body.transform.position + (Vector3)(direction * radius * quadrantCenterOffsetFactor);
+    }
+
+    public void SetCampaignQuadrant(OrbitalBody body, int quadrant)
+    {
+        if (body == null || !CanHaveQuadrants(body)) return;
+        campaignTargetBody = body;
+        campaignTargetQuadrant = Mathf.Clamp(quadrant, 0, Mathf.Clamp(body.data.quadrantCount, 1, 6) - 1);
+    }
+
+    public void ClearCampaignQuadrant()
+    {
+        campaignTargetBody = null;
+        campaignTargetQuadrant = -1;
+    }
+
     int GetQuadrantUnderMouse()
     {
         if (lockedBody == null || !CanHaveQuadrants(lockedBody)) return -1;
@@ -193,6 +276,7 @@ public class CameraZoom : MonoBehaviour
     void HandleClick()
     {
         if (!Input.GetMouseButtonDown(0)) return;
+        if (isTransitioning || followTarget != null) return;
 
         if (lockedBody != null)
         {
@@ -219,7 +303,13 @@ public class CameraZoom : MonoBehaviour
             hoveredBody = null;
         }
 
+        if (orbitSuppressedBody != null && orbitSuppressedBody != body)
+            RestoreSuppressedOrbit();
+
+        if (lockedBody != null && lockedBody != body) lockedBody.SetOrbitFocused(false);
         lockedBody = body;
+        lockedBody.SetOrbitFocused(true);
+        orbitSuppressedBody = lockedBody;
         selectedQuadrant = -1;
         displayedQuadrant = -1;
         lineAlpha = 0f;
@@ -244,57 +334,154 @@ public class CameraZoom : MonoBehaviour
         }
     }
 
-    IEnumerator TransitionTo(System.Func<Vector3> getTargetPos, float targetZoomValue)
+    public void ShowSystemOverview(Vector3 center, float viewSize)
+    {
+        if (cam == null) cam = GetComponent<Camera>();
+        if (hoveredBody != null)
+        {
+            hoveredBody.SetHighlighted(false);
+            hoveredBody = null;
+        }
+
+        if (orbitSuppressedBody != null) RestoreSuppressedOrbit();
+        else if (lockedBody != null) lockedBody.SetOrbitFocused(false);
+        lockedBody = null;
+        selectedQuadrant = -1;
+        displayedQuadrant = -1;
+        lineAlpha = 0f;
+        StopAllCoroutines();
+        isTransitioning = false;
+
+        targetZoom = Mathf.Clamp(viewSize, minZoom, maxZoom);
+        SetCinematicView(center, targetZoom);
+    }
+
+    public void SetCinematicView(Vector3 center, float viewSize)
+    {
+        if (cam == null) cam = GetComponent<Camera>();
+        targetZoom = Mathf.Clamp(viewSize, minZoom, maxZoom);
+        cam.orthographicSize = targetZoom;
+        transform.position = new Vector3(center.x, center.y, transform.position.z);
+    }
+
+    public void FocusOnBody(OrbitalBody body)
+    {
+        if (body != null) FocusOnPlanet(body, instant: false);
+    }
+
+    IEnumerator TransitionTo(System.Func<Vector3> getTargetPos, float targetZoomValue, float duration = -1f,
+        Action onComplete = null, bool logarithmicZoom = false)
     {
         isTransitioning = true;
 
         float elapsed = 0f;
         Vector3 startPos = transform.position;
         float startZoom = cam.orthographicSize;
+        float transitionDuration = duration > 0f ? duration : focusTransitionDuration;
 
-        while (elapsed < focusTransitionDuration)
+        while (elapsed < transitionDuration)
         {
             elapsed += Time.deltaTime;
-            float tNorm = elapsed / focusTransitionDuration;
+            float tNorm = Mathf.Clamp01(elapsed / transitionDuration);
 
             Vector3 targetPos = getTargetPos();
             targetPos.z = transform.position.z;
             transform.position = Vector3.Lerp(startPos, targetPos, tNorm);
-            cam.orthographicSize = Mathf.Lerp(startZoom, targetZoomValue, tNorm);
+            cam.orthographicSize = logarithmicZoom
+                ? Mathf.Exp(Mathf.Lerp(Mathf.Log(Mathf.Max(0.01f, startZoom)),
+                    Mathf.Log(Mathf.Max(0.01f, targetZoomValue)), tNorm))
+                : Mathf.Lerp(startZoom, targetZoomValue, tNorm);
 
             yield return null;
         }
 
+        Vector3 finalPosition = getTargetPos();
+        finalPosition.z = transform.position.z;
+        transform.position = finalPosition;
+        cam.orthographicSize = targetZoomValue;
+        targetZoom = targetZoomValue;
         isTransitioning = false;
+        onComplete?.Invoke();
+    }
+
+    public void TransitionToWorldPoint(Vector3 center, float viewSize, float duration, Action onComplete = null)
+    {
+        if (cam == null) cam = GetComponent<Camera>();
+        if (hoveredBody != null)
+        {
+            hoveredBody.SetHighlighted(false);
+            hoveredBody = null;
+        }
+
+        if (lockedBody != null)
+        {
+            if (selectedQuadrant >= 0)
+                orbitSuppressedBody = lockedBody;
+            else
+                lockedBody.SetOrbitFocused(false);
+        }
+        lockedBody = null;
+        selectedQuadrant = -1;
+        displayedQuadrant = -1;
+        lineAlpha = 0f;
+        followTarget = null;
+
+        StopAllCoroutines();
+        targetZoom = Mathf.Clamp(viewSize, minZoom, maxZoom);
+        Vector3 destination = center;
+        StartCoroutine(TransitionTo(() => destination, targetZoom, duration, onComplete, logarithmicZoom: true));
+    }
+
+    public void SetFollowTarget(Transform target)
+    {
+        followTarget = target;
+        if (target != null)
+        {
+            if (lockedBody != null)
+                orbitSuppressedBody = lockedBody;
+            lockedBody = null;
+            selectedQuadrant = -1;
+            displayedQuadrant = -1;
+            lineAlpha = 0f;
+        }
     }
 
     void TryClickQuadrant(int quadrant)
     {
-        int count = Mathf.Clamp(lockedBody.data.quadrantCount, 1, 6);
-        float sliceSize = 360f / count;
-        float bisector = (quadrant + 0.5f) * sliceSize * Mathf.Deg2Rad;
-
+        bool shouldZoomIntoQuadrant = selectedQuadrant < 0;
         selectedQuadrant = quadrant;
-        selectedQuadrantDirection = new Vector2(Mathf.Cos(bisector), Mathf.Sin(bisector));
+        selectedQuadrantDirection = GetQuadrantDirection(lockedBody, quadrant);
         selectedQuadrantOffset = GetQuadrantRadius() * quadrantCenterOffsetFactor;
 
         // NÃO desligamos mais a detecção de quadrante aqui — é isso que permite escolher outro depois
 
-        float nextZoom = Mathf.Clamp(cam.orthographicSize * quadrantZoomMultiplier, minZoom, maxZoom);
+        float nextZoom = shouldZoomIntoQuadrant
+            ? Mathf.Clamp(targetZoom * quadrantZoomMultiplier, minZoom, maxZoom)
+            : targetZoom;
         targetZoom = nextZoom;
 
-        Vector3 QuadrantTarget() => lockedBody.transform.position + (Vector3)(selectedQuadrantDirection * selectedQuadrantOffset);
+        OrbitalBody selectedBody = lockedBody;
+        Vector3 quadrantTarget = GetQuadrantTargetPoint(selectedBody, quadrant);
 
         StopAllCoroutines();
-        StartCoroutine(TransitionTo(QuadrantTarget, nextZoom));
+        StartCoroutine(TransitionTo(() => quadrantTarget, nextZoom, focusTransitionDuration,
+            () => QuadrantSelected?.Invoke(selectedBody, quadrant, quadrantTarget)));
     }
 
-    void EnsureLines()
+    void RestoreSuppressedOrbit()
     {
-        if (lineA != null) return;
+        if (orbitSuppressedBody != null)
+            orbitSuppressedBody.SetOrbitFocused(false);
+        orbitSuppressedBody = null;
+    }
 
-        lineA = CreateLine("QuadrantBoundaryA");
-        lineB = CreateLine("QuadrantBoundaryB");
+    void EnsureQuadrantLines(int count)
+    {
+        while (quadrantLines.Count < count)
+            quadrantLines.Add(CreateLine("QuadrantBoundary_" + quadrantLines.Count.ToString("00")));
+
+        for (int i = 0; i < quadrantLines.Count; i++)
+            quadrantLines[i].enabled = i < count;
     }
 
     LineRenderer CreateLine(string name)
@@ -304,6 +491,11 @@ public class CameraZoom : MonoBehaviour
         line.positionCount = 2;
         line.useWorldSpace = true;
         line.material = new Material(Shader.Find("Sprites/Default"));
+        line.widthCurve = AnimationCurve.Linear(0f, 1f, 1f, 1f);
+        line.numCapVertices = 2;
+        line.sortingOrder = 60;
+        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.receiveShadows = false;
         return line;
     }
 
@@ -311,61 +503,69 @@ public class CameraZoom : MonoBehaviour
     {
         if (lockedBody == null || !CanHaveQuadrants(lockedBody))
         {
-            if (lineA != null) { lineA.enabled = false; lineB.enabled = false; }
+            for (int i = 0; i < quadrantLines.Count; i++)
+                quadrantLines[i].enabled = false;
             return;
         }
 
         hoveredQuadrant = GetQuadrantUnderMouse();
 
-        float target = hoveredQuadrant >= 0 ? 1f : 0f;
+        bool showCampaignSector = lockedBody == campaignTargetBody && campaignTargetQuadrant >= 0;
+        float target = hoveredQuadrant >= 0 ? 1f : showCampaignSector ? 0.48f : 0.42f;
         lineAlpha = Mathf.MoveTowards(lineAlpha, target, Time.deltaTime * quadrantLineFadeSpeed);
 
         if (hoveredQuadrant >= 0) displayedQuadrant = hoveredQuadrant;
-
-        bool show = lineAlpha > 0.001f && displayedQuadrant >= 0;
-
-        if (!show)
-        {
-            if (lineA != null) { lineA.enabled = false; lineB.enabled = false; }
-            return;
-        }
-
-        EnsureLines();
-        lineA.enabled = true;
-        lineB.enabled = true;
-
+        else if (showCampaignSector) displayedQuadrant = campaignTargetQuadrant;
+        else if (selectedQuadrant >= 0) displayedQuadrant = selectedQuadrant;
+        else displayedQuadrant = -1;
         int count = Mathf.Clamp(lockedBody.data.quadrantCount, 1, 6);
+        EnsureQuadrantLines(count);
+
         float sliceSize = 360f / count;
-        float angleA = displayedQuadrant * sliceSize * Mathf.Deg2Rad;
-        float angleB = (displayedQuadrant + 1) * sliceSize * Mathf.Deg2Rad;
-
         Vector3 center = lockedBody.transform.position;
+        // Put the boundaries on a camera-facing overlay plane. The planets are
+        // 3D spheres, so a fixed screen depth avoids their mesh hiding the spokes.
+        if (cam != null)
+            center.z = cam.transform.position.z + cam.nearClipPlane + 0.08f;
+        else
+            center.z -= lockedBody.transform.localScale.x * 0.56f;
         float radius = GetQuadrantRadius();
+        float width = cam != null
+            ? Mathf.Max(1f, quadrantLinePixelWidth) * (2f * cam.orthographicSize / Mathf.Max(1, cam.pixelHeight))
+            : lockedBody.transform.localScale.x * 0.002f;
 
-        Vector3 edgeA = center + new Vector3(Mathf.Cos(angleA), Mathf.Sin(angleA), 0f) * radius;
-        Vector3 edgeB = center + new Vector3(Mathf.Cos(angleB), Mathf.Sin(angleB), 0f) * radius;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = i * sliceSize * Mathf.Deg2Rad;
+            Vector3 edge = center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
+            LineRenderer line = quadrantLines[i];
+            line.SetPosition(0, center);
+            line.SetPosition(1, edge);
+            line.startWidth = width;
+            line.endWidth = width;
 
-        lineA.SetPosition(0, center);
-        lineA.SetPosition(1, edgeA);
-        lineB.SetPosition(0, center);
-        lineB.SetPosition(1, edgeB);
-
-        float width = quadrantLinePixelWidth * cam.orthographicSize * 0.0015f;
-        Color c = quadrantLineColor;
-        c.a = quadrantLineColor.a * lineAlpha;
-
-        lineA.startWidth = width; lineA.endWidth = width;
-        lineB.startWidth = width; lineB.endWidth = width;
-        lineA.startColor = c; lineA.endColor = c;
-        lineB.startColor = c; lineB.endColor = c;
+            bool selectedEdge = displayedQuadrant >= 0 &&
+                (i == displayedQuadrant || i == (displayedQuadrant + 1) % count);
+            Color color = lockedBody.data.highlightColor;
+            color.a = quadrantLineColor.a * lineAlpha * (selectedEdge ? 1f : 0.5f);
+            line.startColor = color;
+            line.endColor = color;
+        }
     }
 
     void HandlePan()
     {
+        if (isTransitioning || followTarget != null) return;
+
         if (Input.GetMouseButtonDown(panMouseButton))
         {
             dragOrigin = GetMouseWorldPosition();
             isDragging = true;
+            if (lockedBody != null)
+            {
+                lockedBody.SetOrbitFocused(false);
+                if (orbitSuppressedBody == lockedBody) orbitSuppressedBody = null;
+            }
             lockedBody = null;
             selectedQuadrant = -1;
             displayedQuadrant = -1;
@@ -388,6 +588,13 @@ public class CameraZoom : MonoBehaviour
 
     void HandleFollow()
     {
+        if (followTarget != null)
+        {
+            Vector3 pos = followTarget.position;
+            transform.position = new Vector3(pos.x, pos.y, transform.position.z);
+            return;
+        }
+
         if (lockedBody == null || isTransitioning) return;
 
         if (selectedQuadrant >= 0)
@@ -400,5 +607,18 @@ public class CameraZoom : MonoBehaviour
             Vector3 pos = lockedBody.transform.position;
             transform.position = new Vector3(pos.x, pos.y, transform.position.z);
         }
+    }
+
+    void OnDestroy()
+    {
+        foreach (LineRenderer line in quadrantLines)
+        {
+            if (line != null)
+            {
+                if (line.material != null) Destroy(line.material);
+                Destroy(line.gameObject);
+            }
+        }
+        if (orbitSuppressedBody != null) orbitSuppressedBody.SetOrbitFocused(false);
     }
 }

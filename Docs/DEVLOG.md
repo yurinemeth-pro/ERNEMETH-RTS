@@ -1,10 +1,12 @@
 ---
 projeto: ERNEMETH-RTS
 tipo: diario-de-bordo
-ultima_atualizacao: 2026-08-06
+ultima_atualizacao: 2026-12-12
 engine: Unity 6 (2D Core template, com elementos 3D/2.5D)
 repositorio: GitHub público, GPL-3.0, Git LFS ativo
 ---
+
+> **Contexto histórico (revisado em 2026-12-10):** este diário preserva o estado e as decisões anotados em 06/08/2026. Para o estado técnico verificado, consulte [`PROJECT_AUDIT.md`](PROJECT_AUDIT.md); para o design e os planos atuais, consulte os documentos de `Docs/`. TODOs e afirmações de implementação abaixo podem estar desatualizados e devem ser conferidos no projeto antes de orientar mudanças.
 
 # ERNEMETH-RTS — Diário de Bordo
 
@@ -19,37 +21,32 @@ repositorio: GitHub público, GPL-3.0, Git LFS ativo
 
 ## Estado atual do sistema (visão geral, sempre atualizada)
 
-### Arquitetura de dados (ScriptableObjects)
+### Mapa e modos
 
-```
-CelestialBodyData (abstract) — nome, rotação, visual, cor de destaque, anéis (não usado por ora)
-├── OrbitingBodyData (abstract) — + raio orbital, período orbital, ângulo inicial
-│   ├── PlanetData — planetas
-│   │   └── DwarfPlanetData — planetas-anões (herda tudo de PlanetData, sem diferença de comportamento ainda)
-│   └── MoonData — satélites naturais
-└── StarData — o Sol; SEM órbita (nunca orbita nada); tem brilho (cor, intensidade, pulsação)
-```
+- MainMenu é a entrada normal. Um menu em estilo console orbital oferece Story, Sandbox, os dois testes de inimigos e saída. Story e Sandbox abrem SolarSystem.
+- SolarSystem contém corpos celestes baseados em CelestialBodyData/OrbitingBodyData/StarData e nas configurações compartilhadas de escala. A simulação calcula órbitas simplificadas e desenha corpos, órbitas e destaques.
+- CameraZoom controla mapa, foco, quadrantes, transições e acompanhamento temporário da nave tática. Um segundo clique no quadrante não acrescenta zoom. O foco esmaece a órbita do corpo e mantém uma vinheta fina encaixada ao redor do planeta. As linhas de divisão usam a contagem configurada e são desenhadas à frente da esfera.
+- GameClock mantém a data, pausa, direção e velocidade da simulação. Os valores de velocidade serializados ainda precisam ser reconciliados com o limite declarado pela API.
 
-Assets salvos em `Assets/Data/Planets` (Sun, Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune — Moon da Terra ainda não criada) e `Assets/Data/Settings` (MainSettings, um `SolarSystemSettings` único, global).
+### Prólogo e combate local
 
-### Scripts principais (`Assets/Scripts/Solar`)
+- Em Story, StoryIntroController mostra cartões progressivos e avança com Espaço/Enter. O voo de 20 segundos sincroniza o relógio orbital com as datas de lançamento e sobrevoo da Voyager 2; usa os períodos e ângulos já configurados no projeto, sem ephemeris JPL ou solver gravitacional. Cada trecho passa fora do centro do planeta. A vista geral permanece parada durante a travessia, a rota não fica desenhada, e uma cauda de 3 px se dissipa em 0,72 s. Após o cartão de perda de sinal desconhecida, a câmera faz um movimento linear de 8 s até Netuno.
+- Um setor aleatório de Netuno voltado para a Terra é marcado com três pips pequenos que piscam quando Netuno está focado. Eles se apagam durante a seleção do setor correto. Não existe mais o grande retículo azul no alvo. A interface identifica o número do setor; selecionar outro setor apenas mostra uma mensagem e não inicia a missão.
+- Depois de selecionar o setor indicado, NeptuneMissionController cria o encontro. Três grupos de destroços e zonas de captura ficam entre a nave do jogador e a rainha, que aparece a 4,2 alturas locais de arena da nave. A produção de inimigos começa quando o jogador se aproxima de uma zona; a câmera identifica os destroços, mostra a rainha e o enxame antes de devolver o controle.
+- A vista tática e os tamanhos usam proporções provisórias derivadas do diâmetro visual de Netuno; a escala e as distâncias globais permanecem iguais.
+- Durante o encontro, o relógio estratégico é pausado e a batalha continua usando o tempo normal do Unity.
+- PlayerShipController usa os cinco frames importados de `spr_player`, controla a nave por heading e mantém o rastro que afina e desaparece. A aceleração/rotação seguem o ramo manual GameMaker (0,2 por quadro, 3,5° por quadro a 60 Hz), com teto Unity de 0,22 altura da arena/s. EnemyUnit mantém movimento errático com aceleração contínua e arrasto, com teto padrão 0,18 altura da arena/s; a mudança de direção não substitui a velocidade de uma vez.
+- QueenSpawner cria três unidades por onda, com intervalo de seis segundos e limite de 21 ativas. Cada kamikaze morre após dois contatos e causa cinco pontos de dano por contato. A rainha e as unidades mantêm escala no mundo; não crescem para compensar o zoom.
+- A arte do trabalhador GameMaker é compartilhada: sprite a partir de 18 pixels projetados e pontos individuais no zoom médio. O trabalhador usa multiplicador visual 2× sobre diâmetro de colisão de 0,008 da arena; a rainha usa base de 0,072 da arena e multiplicador 4×. Player, hitbox, trabalhador e rainha podem ser ajustados no bloco `Mission Tuning` do componente `StoryIntroController` na cena SolarSystem. O sprite não aumenta a hitbox.
+- VoyagerRecoveryObjective distribui três zonas de tamanhos diferentes entre os grupos de destroços. O tempo dentro de qualquer zona acumula para ler os dados da caixa-preta em 24 segundos e montar a cápsula em mais 4,5 segundos; sair pausa o progresso. E lança a cápsula a partir da nave na direção da Terra; R inicia a retirada depois do lançamento, concluída além de 1,8 altura local da arena em relação ao campo.
 
-- **`GameClock.cs`**: relógio de simulação com `DateTime` real, início configurável (25/08/1989 por padrão). Agora suporta **pausa** (`isPaused`), **direção** (`direction`: 1 ou -1, avança/retrocede) e **intensidade** (`timeScale`, 1x–100x, sempre positivo) como três controles independentes. Métodos públicos: `TogglePause()`, `SetPaused()`, `SetDirectionForward()`, `SetDirectionBackward()`, `SetSpeed()`.
-- **`OrbitalBody.cs`**: o script mais central do projeto. Por corpo celeste, faz TUDO: gera a esfera 3D proceduralmente (UV sphere feita à mão, resolução configurável por corpo via `sphereResolution`, eixo dos polos alinhado com Z pra bater com a câmera top-down), calcula posição orbital (ou fica fixo se for `StarData`), calcula rotação própria, desenha linha de órbita normal + linha de órbita de destaque (dois `LineRenderer` em objetos **separados e sem parentesco**, recalculados em coordenadas de mundo todo frame — ver nota de bug abaixo sobre por que não usam parentesco), desenha um círculo marcador preenchido sobre o planeta quando destacado (malha própria, escala ajustada pra manter tamanho constante na tela). Tem sistema de fade suave pro destaque (`highlightAmount`, interpolado com `Mathf.MoveTowards`, não liga/desliga instantâneo).
-- **`StarGlow.cs`**: emissão HDR pulsante pro Sol (só roda em corpos `StarData`).
-- **`SunRays.cs`**: raios de luz irregulares saindo do Sol, cada um com ângulo/comprimento/velocidade de pulsação aleatórios e independentes, feito com malha de triângulos (não `LineRenderer`), gerado como filho do Sol.
-- **`CameraZoom.cs`**: controla zoom (agora **suave**, via `targetZoom` + `Lerp`, não mais instantâneo), pan (arrastar com botão do meio do mouse), hover (destaca o planeta/órbita mais próximo do mouse) e clique (foca e trava a câmera num planeta, com transição suave via coroutine). Tolerância de clique/hover é ajustável no Inspector (`bodyToleranceMultiplier`, `ringToleranceFactor`, etc). **Importante**: quando a câmera está travada num corpo (`lockedBody`), o hover/clique continua funcionando normalmente pra **outros** corpos — só o corpo travado fica de fora da checagem, permitindo trocar de planeta sem precisar soltar o travamento primeiro (arrastar com o botão do meio ainda solta o travamento, se quiser navegação livre).
-- **`StarfieldLayer.cs`**: fundo de estrelas proceduralmente gerado (malha de quads com textura de "estrela com raios" compartilhada, não sprites individuais), com escala e cobertura de tela **recalculadas todo frame** (nunca fica desatualizado, cobre a tela em qualquer zoom/proporção), e paralaxe cuja intensidade cresce com o zoom out (quase travado perto de planetas, movimento sutil perceptível vendo o sistema inteiro).
-- **`TimeControlUI.cs`**: liga uma interface de UI (Canvas com botões Pause/Rewind/Forward e slider 1x–100x) ao `GameClock`.
+### Desenvolvimento, arte e verificação
 
-### Câmera e navegação
-- Zoom: scroll do mouse, suave, multiplicativo (não linear — necessário pela diferença de escala entre "perto de planeta" e "sistema inteiro").
-- Pan: segurar botão do meio do mouse e arrastar.
-- Clique num planeta ou em qualquer ponto da órbita dele: câmera transita suavemente e trava nele, com zoom calibrado usando Júpiter como "régua" (`referencePlanet`) — todo planeta clicado enche a tela na mesma proporção relativa ao tamanho de Júpiter, dando noção de escala comparativa.
-- Consulte o campo **Camera Zoom** no `Main Camera` pra tolerâncias e velocidades ajustáveis sem mexer em código.
+- EnemyMovement_Test é o ensaio menor de perseguição e dano; SampleScene guarda o cenário de estresse com 30.000 unidades. O cenário grande ainda precisa de medição.
+- Scout, trabalhador e rainha usam sprites do GameMaker; o sprite do jogador reaproveita os cinco frames originais. A vista distante usa pontos com as cores principais dos planetas. A HUD de telemetria e os indicadores de setas seguem as referências de painel fornecidas em 2026-12-12.
+- O estado descrito acima foi atualizado estaticamente no código e na cena `SolarSystem`. Unity Editor, compilação, build, importação e Play Mode não foram usados nesta atualização; a apresentação e a fluidez precisam de conferência runtime. O estado histórico e os limites da auditoria original continuam em [Project Audit](PROJECT_AUDIT.md).
 
 ---
-
 ## Decisões de arquitetura (permanentes, não mudam com o código)
 
 1. **GPL-3.0**, repositório único público, Git LFS desde o commit inicial.
@@ -83,20 +80,59 @@ Assets salvos em `Assets/Data/Planets` (Sun, Mercury, Venus, Earth, Mars, Jupite
 
 ---
 
-## Pendências / próximos passos conhecidos (atualizar conforme avançam)
+## Pendências / próximos passos conhecidos
 
-- [ ] **Sistema de quadrantes**: dividir a órbita/espaço próximo de um planeta ou lua em N seções clicáveis ("fatias de pizza"), cada uma levando a um zoom mais próximo ainda, travado, pra controle/gerência de frotas naquele quadrante específico. Campo `quadrantCount` a ser adicionado em `CelestialBodyData`. Em desenvolvimento a partir desta sessão.
-- [ ] **Luas dos outros planetas** (além da Lua da Terra): texturas mais difíceis de achar que as dos planetas principais — resolver fonte de imagem por lua conforme forem sendo adicionadas.
-- [ ] **Cinturão de asteroides como sistema de gameplay real** (fonte de recursos + barreira física em batalha) — versão decorativa antiga foi descartada, sistema novo ainda não desenhado.
-- [ ] **Sol com vídeo/animação real** em vez de textura estática (adiado, sem solução ainda).
-- [ ] **Urano**: inclinação axial extrema (98°) entra em conflito com a visão sempre-top-down do jogo — solução ainda não decidida (aceitar inconsistência, inclinar câmera só perto dele, ou tratar como exceção de renderização).
-- [ ] **Floating origin**: dívida técnica conhecida — zoom extremo perto de um planeta distante da origem pode causar imprecisão de ponto flutuante. Não é urgente ainda, mas será necessário quando o zoom de "superfície de planeta" for implementado de verdade.
-- [ ] Interface de lançamento do satélite (painel retrô estilo controle de missão) — ainda não iniciada, depende do Sistema Solar estar mais maduro (quadrantes, luas).
-- [ ] `SatelliteTravel.cs` tem um warning pendente (campo `elapsedTime` declarado mas não usado) — cosmético, resolver quando esse script for retomado.
+- [ ] Validar em Play Mode o menu, o prólogo lento, a legibilidade das proporções, o ritmo de produção da rainha, a coleta dos dados, as cápsulas e a retirada.
+- [ ] Ajustar equilíbrio entre tempo de captura, dano por contato, dash e pressão do enxame após observar a primeira missão em Unity.
+- [ ] Medir o cenário de estresse de 30.000 unidades e registrar hardware, frame time e memória.
+- [ ] Definir o modelo global de escala e navegação antes de estender as proporções táticas de Netuno a outros corpos.
+- [ ] Expandir os controles da referência GameMaker com armas, escudo/energia, ordens pelo mouse e outros tipos de inimigo.
+- [ ] Adicionar luas e definir suas referências visuais conforme entrarem nas missões.
+- [ ] Resolver a inclinação axial de Urano e planejar floating origin antes de implementar zoom de superfície.
 
 ---
+### Ajustes guiados pelo vídeo e pela transcrição (2026-12-11)
+- Combinados os quadros do vídeo com a transcrição: cartões de história avançam somente depois da leitura; a rota visual da Voyager é curva e a câmera a segue por trás, chegando depois da sonda; a linha da rota some antes do sinal corrompido.
+- A escala de naves, rainha, marcadores e destroços permanece no mundo. O enxame simplifica de sprite para pontos e depois para uma marca agregada, com fade/desaparecimento; o marcador do setor some no zoom do sistema.
+- A recuperação agora apresenta três zonas ao longo dos destroços, com progresso único compartilhado. A cápsula parte da nave do jogador. Permanecem as ondas da rainha, o dano por contato e morte do kamikaze após dois contatos.
+- Órbita do planeta focado esmaece; divisores de setor afunilam e usam a cor de destaque do próprio planeta.
+- Atualizados Game Design, Architecture, Decisions, Art Guide, Performance e Roadmap para refletir o protótipo. Revisão estática apenas: Unity Editor, compilação, build e Play Mode não foram usados.
 
+---
 ## Histórico de sessões
+
+### Rota da Voyager, controle e HUD de movimento (2026-12-12)
+- O vídeo fornecido mostra uma animação de trajetória da Voyager, não a movimentação do protótipo GameMaker; o movimento foi comparado aos GML de `obj_player` e `obj_enemy_worker`.
+- A trajetória agora usa eventos datados e posições calculadas com os períodos orbitais existentes. Uma cauda TrailRenderer de 3 px substitui a linha permanente; a câmera espera a chegada e depois aproxima de Netuno em linha linear.
+- A introdução mostra telemetria separada da narrativa e informa apenas que o contato foi perdido, sem declarar a destruição da Voyager. O HUD tático acende as teclas de movimento enquanto pressionadas.
+- A nave usa os cinco frames de `spr_player`; movimento inimigo usa aceleração e arrasto contínuos. As proporções da nave, da hitbox inimiga, do sprite inimigo e da rainha estão expostas em `StoryIntroController.MissionTuning` no Inspector.
+- Corrigida a largura das divisões de quadrante para manter pixels constantes e colocá-las à frente das esferas. Adicionados marcadores pequenos com as cores-base dos planetas distantes; o realce continua reservado a foco e interação.
+- Revisão estática dos arquivos apenas. Não houve Unity Editor, compilação, build ou Play Mode; as posições históricas continuam aproximadas porque os ângulos de início existentes não são ephemerides históricas.
+
+### Ajuste da primeira missão e referência dos fluxogramas (2026-12-10)
+- Reduzidas as velocidades do jogador e dos inimigos; o jogador conserva vantagem de velocidade, o freio e o atrito são leves, e as silhuetas de scout e inimigos foram reduzidas mantendo a proporção aproximada.
+- A rainha usa a arte original `spr_new_queen` maior e mais distante; os inimigos usam o `spr_enemy_worker` compartilhado perto da câmera e pontos pequenos no zoom afastado. As imagens ficam em Resources e são referenciadas sem cópia por unidade.
+- O início de Story cria um marcador para um setor aleatório de Netuno. O prólogo deixa a Voyager alcançar Netuno antes da câmera, que começa a segui-la após uma pausa; a trajetória continua sendo uma aproximação visual e não calcula assistência gravitacional.
+- A zona dos destroços ativa a revelação da rainha. O objetivo único é ler os dados da caixa-preta, permanecer 4,5 segundos para montar a cápsula, lançá-la com E e então poder retirar-se com R. A tela confirma hostilidade no primeiro dano.
+- O relatório do Fluxogramas foi resumido em Game Design. Extração, refinarias, transportes e formação de pilotos seguem como desenho; tempos X, capacidades, receitas quantitativas e inconsistências permanecem pendentes.
+- Revisão estática dos arquivos. O Unity Editor, compilação, build e Play Mode não foram usados nesta atualização.
+
+### Enxame e recuperação da Voyager (2026-12-10)
+- Reduzida a escala da nave do jogador e das unidades inimigas; a rainha mantém uma silhueta maior e visível.
+- QueenSpawner libera grupos de três inimigos a cada quatro segundos, com limite de 15 ativos. A pressão persiste porque a rainha continua repondo unidades; cada inimigo kamikaze morre após dois contatos.
+- Adicionados os destroços da Voyager, um raio de captura, coleta gradual de dados, envio de cápsulas para a direção da Terra, leitura opcional da caixa-preta e decisão de retirada.
+- O prólogo passa a levar 20 segundos até Netuno, mantém o sinal por 10 segundos e revela os textos em cadência mais calma. O menu e as legendas foram redesenhados com base no portfólio HTML fornecido.
+- Revisão estática; compilação e Play Mode não foram executados nesta sessão.
+
+### Primeiro combate em Netuno (2026-12-10)
+- A câmera da rota da Voyager começa a aproximação desde o início, com cadência relativa constante até Netuno; removidas a espera até 55% da rota e a aceleração concentrada no final.
+- A sonda usa um marcador menor, uma rota discreta e uma cauda fina de cometa que desaparece.
+- Selecionar um quadrante de Netuno depois do prólogo abre uma área tática local, sem alterar as distâncias orbitais globais.
+- A nave do jogador é um triângulo branco: W/Seta para cima impulsiona, A/D ou setas laterais giram, S/Seta para baixo freia e Espaço dá uma arrancada. O rastro de propulsão é estreito e esmaecido.
+- A primeira investida cria três inimigos laranja-avermelhados. Eles rondam o ninho fora do alcance de detecção, avançam de modo errático ao perceber o jogador, causam dano ao contato e morrem depois de dois contatos separados.
+- O tamanho da vista tática e das naves é uma proporção provisória do diâmetro visual de Netuno. A escala geral do mapa não mudou.
+- Revisão estática do código; compilação e Play Mode no Unity não foram executados nesta sessão. Permanecem pendentes o teste com 30.000 unidades, a investigação do objeto, a recuperação dos dados da Voyager e as cápsulas de retorno.
+
 
 ### Sessão atual (06/08/2026)
 - Sol: emissão HDR pulsante (`StarGlow`) + raios de luz irregulares e animados (`SunRays`), Bloom configurado via Global Volume no URP.
@@ -113,3 +149,34 @@ Assets salvos em `Assets/Data/Planets` (Sun, Mercury, Venus, Earth, Mars, Jupite
 - Sistema Solar fundacional: `GameClock`, `PlanetData`→ reestruturado em `CelestialBodyData`/`OrbitingBodyData`/`StarData`, órbitas circulares simplificadas, câmera de zoom com pan/hover/clique/foco.
 - Esferas proceduralmente geradas (UV sphere própria) com resolução ajustável por planeta, texturizadas com mapas equirretangulares reais.
 - Linha de órbita normal + linha de destaque + círculo marcador preenchido sobre o planeta selecionado, com fade suave.
+
+### Implementação atual (2026-12-10)
+- Menu: o botão de Créditos virou um seletor entre os testes `EnemyMovement_Test` e `SampleScene`, ambos no Build Settings. Esc retorna de cada teste ao menu.
+- Teste de inimigos: 3.000 unidades perseguem uma nave-alvo, causam dano e exibem a integridade da nave. O teste de 30.000 continua como cenário de estresse.
+- Sistema Solar: cliques repetidos em quadrantes não aplicam zoom adicional.
+- História: prólogo provisório abre no sistema inteiro, anima a rota da Voyager até Netuno enquanto aproxima a câmera, mostra um sinal degradado e aguarda Espaço/Enter no objetivo da primeira missão. Controles reais da nave e recuperação de dados ainda faltam.
+- Pendente: validar em Play Mode o teste de escala com 30.000 unidades, revisar a apresentação visual das unidades e implementar cápsulas de dados e artes finais da primeira fase.
+
+### Referências de arte e correção do teste inimigo (2026-12-10)
+- Registrada a direção visual provisória do `index.html` (fundo `#05070a`, texto `#d7e6e2`, acento menta `#6de3c9`, azul `#7db3e8`, tipografia monoespaçada) e a arte do GameMaker como referência de gameplay da primeira fase.
+- Os overlays temporários do seletor de testes, do alvo de combate e do retorno ao menu agora usam esses tokens visuais.
+- O teste inimigo cria unidades em lotes de 100 por frame e configura o alvo de ataque imediatamente após instanciar cada unidade. Isso evita concentrar as 3.000 instanciações num único frame e remove a dependência da ordem de `Start()`.
+- A primeira tentativa em Play Mode revelou uma referência órfã na lista `SceneRoots` de `EnemyMovement_Test.unity` (`fileID 1076813741`), que impedia abrir o teste. Removida a raiz sem objeto correspondente.
+- Ao repetir o fluxo, o clique da janela IMGUI também atingia os botões UGUI do menu por baixo e abria o Modo História. O seletor agora desativa a interação do Canvas Group do menu enquanto permanece aberto.
+- Validação no Unity 6000.5.3f1: compilação sem erros; `EnemyMovement_Test` abriu pelo menu, a nave-alvo recebeu dano até ser destruída e Esc retornou ao menu. Console sem erros no teste; os avisos de Input Manager, APIs obsoletas e dynamic batching continuam sendo avisos de depreciação.
+
+### Unity play-test corrections (2026-12-11)
+- Reviewed the supplied Unity recording and compared the worker and player Step/Draw events in the GameMaker prototype. The GameMaker worker makes irregular direction and speed changes; the human ship moves predictably while translating. Unity keeps the erratic steering on enemies, removes the contact-triggered retreat burst, and leaves player movement stable.
+- Moved camera follow to `LateUpdate`, and ordered starfield parallax after the camera to avoid one-frame background lag. Removed the contact damage position nudge, reduced passive and manual braking, widened the player propulsion tail, and preserved its time-based fade.
+- Replaced the Voyager's alternating semicircle route with continuous off-center flybys, safe clearance around planets, a softened gravity-like direction bias, uniform-distance path samples, and an arrival point beside Neptune. Thickened the trail and stopped emission at arrival so it dissipates. This remains cinematic, not a physical orbit solver.
+- `CameraZoom` now draws all configured radial quadrant boundaries without a filled sector. The Moon asset defines three; Neptune uses `CelestialBodyData`'s six-quadrant default. The focused orbit remains suppressed through the transition into the Neptune encounter.
+- Added small, slowly blinking debris signals that fade when encounter control starts; the three capture outlines pulse and remain dark for part of the cycle. Sized the Neptune target reticle to meet the planet's visible edge.
+- Enlarged the queen art about 20× and worker art about 10× relative to the previous tactical values, while retaining the worker's earlier logical contact diameter. Removed the overlapping queen core/group marker, spread spawns around the queen's forward flank, raised enemy pursuit speed from 0.18 to 0.26 arena heights per second, and kept individual dots visible down to 0.12 projected pixels.
+- Updated the current design, architecture, art, performance, and open-question notes. Only static source/document inspection was performed; the Unity Editor, compile, build, and Play Mode were not used.
+
+### Follow-up visual and movement pass (2026-12-11)
+- Reviewed the newer Unity recording and the supplied GameMaker player events. Rebuilt `PlayerShipController` around stable heading-based thrust, turn, and deceleration from the GameMaker manual movement branch; selection orders and dogfight automation are excluded. The enemy keeps its separate erratic pursuit behavior.
+- The Voyager route stays a smooth visual flyby and uses a thicker continuous overview line; its comet tail stops emitting at arrival and fades. The intro camera no longer tracks the probe: it moves straight from the system center to Neptune and interpolates zoom linearly, starting immediately and arriving after the probe. Space/Enter can reveal an in-progress card, then advance it with a second press.
+- Reduced the previous queen multiplier from 20× to 4× and worker multiplier from 10× to 2× (approximately one-fifth their preceding rendered size). Preserved the worker contact range and distant dot LOD.
+- Replaced the large sector signal circle with three small, slow blinking target pips that switch off when the marked sector is selected. Existing capture-zone rings remain the encounter's blinking indicators. Restored a thin planet focus halo and moved quadrant spokes in front of the sphere; Moon uses three configured divisions and Neptune inherits six.
+- Updated the current design, architecture, art, performance, decisions, and roadmap notes. Static inspection only; no Unity compile, build, or Play Mode was run.

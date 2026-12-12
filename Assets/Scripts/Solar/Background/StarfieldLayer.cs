@@ -1,6 +1,7 @@
 using UnityEngine;
 
 [RequireComponent(typeof(MeshRenderer), typeof(MeshFilter))]
+[DefaultExecutionOrder(100)]
 public class StarfieldLayer : MonoBehaviour
 {
     [Header("Geração de estrelas (aleatória, gerada 1 única vez)")]

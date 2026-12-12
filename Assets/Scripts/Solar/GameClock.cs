@@ -14,6 +14,7 @@ public class GameClock : MonoBehaviour
     public int direction = 1; // 1 = avançando, -1 = retrocedendo
 
     public DateTime CurrentDate { get; private set; }
+    public bool IsCinematicTimeline { get; private set; }
 
     private DateTime simulationStart;
     private double secondsElapsedSimTime;
@@ -57,5 +58,27 @@ public class GameClock : MonoBehaviour
     public void SetSpeed(float value)
     {
         timeScale = Mathf.Clamp(value, 1f, 100f);
+    }
+
+    public void BeginCinematicTimeline(DateTime startDate)
+    {
+        startYear = startDate.Year;
+        startMonth = startDate.Month;
+        startDay = startDate.Day;
+        simulationStart = startDate;
+        secondsElapsedSimTime = 0d;
+        CurrentDate = startDate;
+        IsCinematicTimeline = true;
+    }
+
+    public void SetCinematicDate(DateTime date)
+    {
+        CurrentDate = date;
+        secondsElapsedSimTime = (date - simulationStart).TotalSeconds;
+    }
+
+    public void EndCinematicTimeline()
+    {
+        IsCinematicTimeline = false;
     }
 }

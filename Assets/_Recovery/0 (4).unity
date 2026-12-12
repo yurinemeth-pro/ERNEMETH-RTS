@@ -2377,7 +2377,7 @@ MonoBehaviour:
   startYear: 1989
   startMonth: 8
   startDay: 25
-  timeScale: 5000
+  timeScale: 100
   isPaused: 0
   direction: 1
 --- !u!4 &2029327208
