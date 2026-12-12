@@ -250,6 +250,14 @@ public class OrbitalBody : MonoBehaviour
 
         if (mainCam == null) return;
 
+        Vector3 centerPos = orbitCenter != null ? orbitCenter.position : Vector3.zero;
+        if (orbitCenter != null)
+        {
+            OrbitalBody parentBody = orbitCenter.GetComponent<OrbitalBody>();
+            if (parentBody != null)
+                centerPos = parentBody.GetOrbitPositionAtDate(clock.CurrentDate);
+        }
+
         if (orbitData != null && orbitLine != null)
         {
             UpdateCirclePoints(orbitLine, centerPos, OrbitRadiusWorld, orbitSegments);
@@ -327,9 +335,7 @@ public class OrbitalBody : MonoBehaviour
                 markerRenderer.transform.position = new Vector3(transform.position.x, transform.position.y, markerZ);
                 markerRenderer.transform.localScale = Vector3.one * markerDiameter;
 
-                Color mColor = showDistantColor && !showHighlight
-                    ? data.color
-                    : data.highlightColor;
+                Color mColor = data.highlightColor;
                 mColor.a = showHighlight ? highlightAmount * markerMaxOpacity : 0.9f;
                 markerMaterial.color = mColor;
             }
