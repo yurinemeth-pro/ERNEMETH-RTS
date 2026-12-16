@@ -224,7 +224,9 @@ public class NeptuneMissionController : MonoBehaviour
             CreateDetailedEnemySprite(), CreateEnemySprite(), sceneCamera, localArenaHeight,
             missionTuning.workerCollisionDiameterArenaFraction,
             missionTuning.workerVisualScaleMultiplier,
-            missionTuning.workerMaxSpeedArenaHeightsPerSecond);
+            missionTuning.workerMaxSpeedArenaHeightsPerSecond,
+            missionTuning.workerDetailedSpriteMinPixels,
+            missionTuning.workerDotDiameterPixels);
     }
 
     Transform[] CreateVoyagerWreck(Vector3 fieldPosition, Vector3[] positions, float localArenaHeight)

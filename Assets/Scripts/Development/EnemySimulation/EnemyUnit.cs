@@ -43,6 +43,8 @@ public class EnemyUnit : MonoBehaviour
     private Sprite closeRangeSprite;
     private Sprite distantSprite;
     private float baseVisualDiameter;
+    private float detailedSpriteMinPixels = 18f;
+    private float dotDiameterPixels = 4f;
     private float nextVisualRefresh;
     private bool visualLodEnabled;
     private bool spriteFacesRight;
@@ -63,23 +65,25 @@ public class EnemyUnit : MonoBehaviour
         if (Time.unscaledTime < nextVisualRefresh) return;
 
         nextVisualRefresh = Time.unscaledTime + 0.12f;
-        float projectedPixels = baseVisualDiameter * visualCamera.pixelHeight /
+        float detailedWorldDiameter = baseVisualDiameter * closeRangeSprite.bounds.size.x;
+        float projectedPixels = detailedWorldDiameter * visualCamera.pixelHeight /
             (2f * Mathf.Max(0.01f, visualCamera.orthographicSize));
-        const float disappearBelowPixels = 0.12f;
-        const float fullDotAlphaPixels = 1.25f;
-        const float detailedSpritePixels = 18f;
-        if (projectedPixels < disappearBelowPixels)
+        visualRenderer.enabled = true;
+        bool useDetailedSprite = projectedPixels >= detailedSpriteMinPixels;
+        visualRenderer.sprite = useDetailedSprite ? closeRangeSprite : distantSprite;
+        if (useDetailedSprite)
         {
-            visualRenderer.enabled = false;
+            visualRenderer.transform.localScale = Vector3.one * baseVisualDiameter;
+            visualRenderer.color = closeRangeColor;
             return;
         }
 
-        visualRenderer.enabled = true;
-        bool useDetailedSprite = projectedPixels >= detailedSpritePixels;
-        visualRenderer.sprite = useDetailedSprite ? closeRangeSprite : distantSprite;
-        Color selectedColor = useDetailedSprite ? closeRangeColor : distantColor;
-        selectedColor.a *= Mathf.InverseLerp(disappearBelowPixels, fullDotAlphaPixels, projectedPixels);
-        visualRenderer.color = selectedColor;
+        float worldUnitsPerPixel = 2f * visualCamera.orthographicSize /
+            Mathf.Max(1, visualCamera.pixelHeight);
+        float dotWorldDiameter = dotDiameterPixels * worldUnitsPerPixel;
+        float dotSpriteDiameter = Mathf.Max(0.001f, distantSprite.bounds.size.x);
+        visualRenderer.transform.localScale = Vector3.one * (dotWorldDiameter / dotSpriteDiameter);
+        visualRenderer.color = distantColor;
     }
 
     public void SetKamikazeActive(bool active)
@@ -111,12 +115,14 @@ public class EnemyUnit : MonoBehaviour
 
     public void ConfigureVisualLod(Camera viewCamera, Sprite detailedSprite, Sprite dotSprite,
         float unitDiameter, Color detailedTint, Color dotTint,
-        bool spriteForwardIsRight)
+        bool spriteForwardIsRight, float detailedSpriteMinPixels, float dotPixelDiameter)
     {
         visualCamera = viewCamera;
         closeRangeSprite = detailedSprite;
         distantSprite = dotSprite;
         baseVisualDiameter = Mathf.Max(0.01f, unitDiameter);
+        this.detailedSpriteMinPixels = Mathf.Max(1f, detailedSpriteMinPixels);
+        dotDiameterPixels = Mathf.Max(1f, dotPixelDiameter);
         closeRangeColor = detailedTint;
         distantColor = dotTint;
         spriteFacesRight = spriteForwardIsRight;

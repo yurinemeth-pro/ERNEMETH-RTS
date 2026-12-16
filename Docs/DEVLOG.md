@@ -107,6 +107,8 @@ repositorio: GitHub público, GPL-3.0, Git LFS ativo
 - A introdução mostra telemetria separada da narrativa e informa apenas que o contato foi perdido, sem declarar a destruição da Voyager. O HUD tático acende as teclas de movimento enquanto pressionadas.
 - A nave usa os cinco frames de `spr_player`; movimento inimigo usa aceleração e arrasto contínuos. As proporções da nave, da hitbox inimiga, do sprite inimigo e da rainha estão expostas em `StoryIntroController.MissionTuning` no Inspector.
 - Corrigida a largura das divisões de quadrante para manter pixels constantes e colocá-las à frente das esferas. Adicionados marcadores pequenos com as cores-base dos planetas distantes; o realce continua reservado a foco e interação.
+- Preservados os valores de escala e duração ajustados pelo usuário. As bordas dos quadrantes agora ficam fora da silhueta do planeta; os pips de destroços ficam no plano da câmera e o marcador da Voyager some ao chegar. O sprite 768×768 da rainha passa a ser importado sem redução/compressão. O modo ponto inimigo tem diâmetro constante em pixels e limite de troca editável; o movimento não foi alterado.
+- A compilação C# com o Roslyn fornecido pelo Unity concluiu sem erros; restaram apenas avisos de APIs obsoletas. Play Mode não foi executado.
 - Corrigidos três erros de compilação em `OrbitalBody.cs`; o Unity 6.5 confirmou compilação de scripts bem-sucedida. O Play Mode e o build do jogo não foram executados. As posições históricas continuam aproximadas porque os ângulos de início existentes não são efemérides históricas.
 
 ### Ajuste da primeira missão e referência dos fluxogramas (2026-12-10)

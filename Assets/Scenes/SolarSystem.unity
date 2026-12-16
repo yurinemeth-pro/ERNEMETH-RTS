@@ -2931,15 +2931,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6db0c7cfd6e74d8c9a5b145af9a9c43f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StoryIntroController
-  voyageTravelDuration: 20
-  cameraTravelDuration: 8
+  voyageTravelDuration: 2
+  cameraTravelDuration: 2
   missionTuning:
-    playerDiameterArenaFraction: 0.018
-    workerCollisionDiameterArenaFraction: 0.008
-    workerVisualScaleMultiplier: 2
-    queenDiameterArenaFraction: 0.072
-    queenVisualScaleMultiplier: 4
-    workerMaxSpeedArenaHeightsPerSecond: 0.18
+    playerDiameterArenaFraction: 0.07
+    workerCollisionDiameterArenaFraction: 0.1
+    workerVisualScaleMultiplier: 0.6
+    queenDiameterArenaFraction: 4
+    queenVisualScaleMultiplier: 0.3
+    workerMaxSpeedArenaHeightsPerSecond: 0.3
+    workerDetailedSpriteMinPixels: 18
+    workerDotDiameterPixels: 4
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

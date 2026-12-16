@@ -28,7 +28,7 @@ public class CameraZoom : MonoBehaviour
     public float ringToleranceFactor = 0.03f;
     public float ringMinTolerance = 0.6f;
 
-    [Header("Quadrantes — linhas radiais discretas (sem preenchimento)")]
+    [Header("Quadrantes — marcas externas (sem cobrir o planeta)")]
     private const float quadrantRadiusMultiplier = 1.15f; // ajuste aqui no código
     public float quadrantZoomMultiplier = 0.35f;
     public float quadrantCenterOffsetFactor = 0.55f;
@@ -523,13 +523,14 @@ public class CameraZoom : MonoBehaviour
 
         float sliceSize = 360f / count;
         Vector3 center = lockedBody.transform.position;
-        // Put the boundaries on a camera-facing overlay plane. The planets are
-        // 3D spheres, so a fixed screen depth avoids their mesh hiding the spokes.
+        // Render the boundary marks on a camera-facing plane, but only outside
+        // the planet silhouette so they do not look like cuts across the sphere.
         if (cam != null)
             center.z = cam.transform.position.z + cam.nearClipPlane + 0.08f;
         else
             center.z -= lockedBody.transform.localScale.x * 0.56f;
-        float radius = GetQuadrantRadius();
+        float planetRadius = lockedBody.transform.localScale.x * 0.5f;
+        float outerRadius = planetRadius * 1.3f;
         float width = cam != null
             ? Mathf.Max(1f, quadrantLinePixelWidth) * (2f * cam.orthographicSize / Mathf.Max(1, cam.pixelHeight))
             : lockedBody.transform.localScale.x * 0.002f;
@@ -537,10 +538,12 @@ public class CameraZoom : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             float angle = i * sliceSize * Mathf.Deg2Rad;
-            Vector3 edge = center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
+            Vector3 direction = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+            Vector3 innerEdge = center + direction * planetRadius;
+            Vector3 outerEdge = center + direction * outerRadius;
             LineRenderer line = quadrantLines[i];
-            line.SetPosition(0, center);
-            line.SetPosition(1, edge);
+            line.SetPosition(0, innerEdge);
+            line.SetPosition(1, outerEdge);
             line.startWidth = width;
             line.endWidth = width;
 

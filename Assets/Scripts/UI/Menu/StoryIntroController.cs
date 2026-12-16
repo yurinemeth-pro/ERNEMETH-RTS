@@ -18,8 +18,10 @@ public class StoryIntroController : MonoBehaviour
     };
 
     [Header("Duração provisória do prólogo")]
+    [Tooltip("Duração, em segundos, da viagem animada da Voyager.")]
     [Min(5f)]
     public float voyageTravelDuration = 20f;
+    [Tooltip("Duração, em segundos, da aproximação da câmera a Netuno depois do cartão de perda de sinal.")]
     [Min(1f)]
     public float cameraTravelDuration = 8f;
 
@@ -29,18 +31,22 @@ public class StoryIntroController : MonoBehaviour
     [System.Serializable]
     public class MissionTuning
     {
-        [Tooltip("Diâmetro visual da nave do jogador, como fração da altura da arena.")]
+        [Tooltip("Tamanho visual do jogador: altura da arena multiplicada por este valor.")]
         [Min(0.001f)] public float playerDiameterArenaFraction = 0.018f;
-        [Tooltip("Diâmetro da área de contato inimiga, antes do multiplicador visual.")]
+        [Tooltip("Hitbox de contato do inimigo: altura da arena multiplicada por este valor. Também serve como base visual.")]
         [Min(0.001f)] public float workerCollisionDiameterArenaFraction = 0.008f;
-        [Tooltip("Multiplicador do sprite inimigo sobre o diâmetro da área de contato.")]
+        [Tooltip("Tamanho do sprite inimigo multiplicado pela hitbox. Não altera o tamanho da hitbox.")]
         [Min(0.1f)] public float workerVisualScaleMultiplier = 2f;
-        [Tooltip("Diâmetro base da rainha, como fração da altura da arena.")]
+        [Tooltip("Base de tamanho da rainha: altura da arena multiplicada por este valor.")]
         [Min(0.001f)] public float queenDiameterArenaFraction = 0.072f;
-        [Tooltip("Multiplicador visual da rainha sobre o diâmetro base.")]
+        [Tooltip("Multiplicador final do sprite da rainha. Tamanho final = altura da arena × base × multiplicador.")]
         [Min(0.1f)] public float queenVisualScaleMultiplier = 4f;
         [Tooltip("Velocidade máxima do inimigo, como fração da altura da arena por segundo.")]
         [Min(0.01f)] public float workerMaxSpeedArenaHeightsPerSecond = 0.18f;
+        [Tooltip("Abaixo deste tamanho projetado na tela, o sprite detalhado vira um ponto. Medido em pixels.")]
+        [Min(1f)] public float workerDetailedSpriteMinPixels = 18f;
+        [Tooltip("Diâmetro fixo, em pixels da tela, dos inimigos no modo ponto.")]
+        [Min(1f)] public float workerDotDiameterPixels = 4f;
     }
 
     private CameraZoom cameraZoom;
@@ -68,7 +74,6 @@ public class StoryIntroController : MonoBehaviour
     private Vector3[][] voyagerRouteSegments;
     private Texture2D signalTexture;
     private float systemOverviewSize;
-    private float debrisTargetPipWorldSize;
     private float voyagerWorldSize;
     private OrbitalBody[] orbitalBodies;
     private float voyageTimelineProgress;
@@ -264,16 +269,16 @@ public class StoryIntroController : MonoBehaviour
 
             Vector2 tangentOffset = tangent * (DebrisPipTangentOffsets[i] * planetDiameter);
             Vector3 position = target + (Vector3)(outward * (planetDiameter * 0.012f) + tangentOffset);
-            position.z = markedNeptune.transform.position.z - planetDiameter * 0.56f;
+            position.z = sceneCamera.transform.position.z + sceneCamera.nearClipPlane + 0.08f;
             pip.transform.position = position;
-            pip.transform.localScale = Vector3.one * debrisTargetPipWorldSize;
+            float pipWorldSize = 4f * (2f * sceneCamera.orthographicSize) /
+                Mathf.Max(1, sceneCamera.pixelHeight);
+            pip.transform.localScale = Vector3.one * pipWorldSize;
 
             float pulse = Mathf.Sin(Time.unscaledTime * 0.72f + debrisTargetPipPhases[i]);
             float visibility = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.82f, 0.9f, pulse));
             Color pipColor = new Color32(150, 226, 238, 255);
-            float projectedPixels = debrisTargetPipWorldSize * sceneCamera.pixelHeight /
-                (2f * Mathf.Max(0.01f, sceneCamera.orthographicSize));
-            pipColor.a = visibility * Mathf.InverseLerp(0.25f, 1.1f, projectedPixels);
+            pipColor.a = visibility;
             pip.color = pipColor;
         }
     }
@@ -349,7 +354,6 @@ public class StoryIntroController : MonoBehaviour
     {
         if (markedNeptune == null || debrisSignalSprite == null) return;
 
-        debrisTargetPipWorldSize = markedNeptune.transform.localScale.x * 0.003f;
         for (int i = 0; i < debrisTargetPipPhases.Length; i++)
         {
             SpriteRenderer pip = new GameObject("VoyagerDebrisTargetPip_" + (i + 1).ToString("00"))
@@ -357,7 +361,7 @@ public class StoryIntroController : MonoBehaviour
             pip.sprite = debrisSignalSprite;
             pip.color = new Color32(150, 226, 238, 0);
             pip.sortingOrder = 70;
-            pip.transform.localScale = Vector3.one * debrisTargetPipWorldSize;
+            pip.transform.localScale = Vector3.one;
             pip.enabled = false;
             debrisTargetPips.Add(pip);
         }
@@ -397,6 +401,7 @@ public class StoryIntroController : MonoBehaviour
             voyagerRouteSegments[voyagerRouteSegments.Length - 1].Length - 1];
         finalPosition.z = -0.5f;
         voyagerMarker.transform.position = finalPosition;
+        voyagerMarker.enabled = false;
         if (voyagerTrailObject != null) voyagerTrailObject.transform.position = finalPosition;
         if (voyagerTrail != null) voyagerTrail.emitting = false;
     }

@@ -20,6 +20,8 @@ public class QueenSpawner : MonoBehaviour
     private float workerCollisionDiameterArenaFraction = 0.008f;
     private float workerVisualScaleMultiplier = 2f;
     private float workerMaxSpeedArenaHeightsPerSecond = 0.18f;
+    private float workerDetailedSpriteMinPixels = 18f;
+    private float workerDotDiameterPixels = 4f;
     private bool producing;
     private int spawnSequence;
 
@@ -38,7 +40,8 @@ public class QueenSpawner : MonoBehaviour
     public void Configure(Transform unitParent, PlayerShipController target, Transform nest,
         Sprite detailedEnemySprite, Sprite smallDotSprite, Camera tacticalCamera,
         float localArenaHeight, float collisionDiameterFraction = 0.008f,
-        float visualScaleMultiplier = 2f, float speedArenaHeightsPerSecond = 0.18f)
+        float visualScaleMultiplier = 2f, float speedArenaHeightsPerSecond = 0.18f,
+        float detailedSpriteMinPixels = 18f, float dotDiameterPixels = 4f)
     {
         unitRoot = unitParent;
         player = target;
@@ -50,6 +53,8 @@ public class QueenSpawner : MonoBehaviour
         workerCollisionDiameterArenaFraction = Mathf.Max(0.001f, collisionDiameterFraction);
         workerVisualScaleMultiplier = Mathf.Max(0.1f, visualScaleMultiplier);
         workerMaxSpeedArenaHeightsPerSecond = Mathf.Max(0.01f, speedArenaHeightsPerSecond);
+        workerDetailedSpriteMinPixels = Mathf.Max(1f, detailedSpriteMinPixels);
+        workerDotDiameterPixels = Mathf.Max(1f, dotDiameterPixels);
     }
 
     public void BeginProduction()
@@ -111,7 +116,8 @@ public class QueenSpawner : MonoBehaviour
             player.CollisionRadius + collisionDiameter * 0.5f,
             arenaHeight * workerMaxSpeedArenaHeightsPerSecond, 2, 5f);
         enemy.ConfigureVisualLod(viewCamera, detailSprite, dotSprite, visualDiameter,
-            Color.white, new Color32(235, 88, 54, 255), true);
+            Color.white, new Color32(235, 88, 54, 255), true,
+            workerDetailedSpriteMinPixels, workerDotDiameterPixels);
         enemy.SetKamikazeActive(true);
         activeUnits.Add(enemy);
     }
