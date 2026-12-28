@@ -619,7 +619,7 @@ public class StoryIntroController : MonoBehaviour
         panelRect.anchorMax = new Vector2(0.945f, 0.285f);
         panelRect.offsetMin = Vector2.zero;
         panelRect.offsetMax = Vector2.zero;
-        panelObject.GetComponent<Image>().color = new Color32(5, 7, 10, 238);
+        panelObject.GetComponent<Image>().color = GameUITheme.Background;
 
         TextMeshProUGUI transmissionLabel = CreateText("TransmissionLabel", panelObject.transform,
             new Vector2(0.025f, 0.78f), new Vector2(0.96f, 0.96f), 14f, GameUITheme.Muted);
@@ -640,7 +640,7 @@ public class StoryIntroController : MonoBehaviour
         signalRect.anchorMax = new Vector2(0.945f, 0.87f);
         signalRect.offsetMin = Vector2.zero;
         signalRect.offsetMax = Vector2.zero;
-        signalObject.GetComponent<Image>().color = new Color32(5, 7, 10, 245);
+        signalObject.GetComponent<Image>().color = GameUITheme.Background;
 
         signalLabel = CreateText("SignalLabel", signalObject.transform,
             new Vector2(0.06f, 0.86f), new Vector2(0.94f, 0.98f), 13f, GameUITheme.Accent);
@@ -887,9 +887,9 @@ public class StoryIntroController : MonoBehaviour
             "RELÓGIO ORBITAL  //  12 ANOS EM ESCALA", GameUITheme.MutedStyle);
 
         Rect progressTrack = new Rect(panel.x + 14f, panel.y + 153f, panel.width - 28f, 3f);
-        GUI.color = new Color32(45, 62, 61, 255);
+        GUI.color = GameUITheme.Dim;
         GUI.DrawTexture(progressTrack, Texture2D.whiteTexture);
-        GUI.color = new Color32(109, 227, 201, 255);
+        GUI.color = GameUITheme.Accent;
         GUI.DrawTexture(new Rect(progressTrack.x, progressTrack.y,
             progressTrack.width * voyageTimelineProgress, progressTrack.height), Texture2D.whiteTexture);
         GUI.color = Color.white;

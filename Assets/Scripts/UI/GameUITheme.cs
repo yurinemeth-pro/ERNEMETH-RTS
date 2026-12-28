@@ -1,17 +1,21 @@
 using UnityEngine;
 
 /// <summary>
-/// Shared colors and IMGUI styles for temporary prototype overlays.
-/// The palette is derived from the supplied portfolio reference; final UI art remains open.
+/// Shared command-console colors and IMGUI styles for prototype overlays.
 /// </summary>
 public static class GameUITheme
 {
-    public static readonly Color Background = new Color32(5, 7, 10, 242);
-    public static readonly Color Foreground = new Color32(215, 230, 226, 255);
-    public static readonly Color Accent = new Color32(109, 227, 201, 255);
-    public static readonly Color Muted = new Color32(143, 168, 162, 255);
-    public static readonly Color Dim = new Color32(58, 74, 72, 255);
-    public static readonly Color Blue = new Color32(125, 179, 232, 255);
+    public static readonly Color Space = new Color32(6, 9, 14, 255);
+    public static readonly Color Panel = new Color32(11, 18, 28, 255);
+    public static readonly Color Ink = new Color32(4, 23, 39, 255);
+    public static readonly Color Background = new Color32(11, 18, 28, 242);
+    public static readonly Color Foreground = new Color32(226, 232, 240, 255);
+    public static readonly Color Accent = new Color32(105, 219, 255, 255);
+    public static readonly Color Muted = new Color32(135, 164, 187, 255);
+    public static readonly Color Dim = new Color32(68, 102, 128, 255);
+    public static readonly Color Blue = new Color32(56, 189, 248, 255);
+    public static readonly Color Warning = new Color32(249, 115, 22, 255);
+    public static readonly Color Critical = new Color32(239, 68, 68, 255);
 
     private static GUIStyle headingStyle;
     private static GUIStyle bodyStyle;
@@ -61,7 +65,7 @@ public static class GameUITheme
         EnsureStyles();
         Color previousBackground = GUI.backgroundColor;
         Color previousContent = GUI.contentColor;
-        GUI.backgroundColor = new Color32(18, 29, 31, 255);
+        GUI.backgroundColor = new Color32(16, 31, 45, 255);
         GUI.contentColor = Foreground;
         bool pressed = GUI.Button(rect, label, buttonStyle);
         GUI.backgroundColor = previousBackground;

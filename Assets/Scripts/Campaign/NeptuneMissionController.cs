@@ -531,7 +531,7 @@ public class NeptuneMissionController : MonoBehaviour
 
     void DrawMovementKey(Rect rect, string symbol, bool pressed)
     {
-        GUI.color = pressed ? GameUITheme.Accent : new Color32(20, 29, 33, 230);
+        GUI.color = pressed ? GameUITheme.Accent : GameUITheme.Panel;
         GUI.DrawTexture(rect, Texture2D.whiteTexture);
         GUI.color = Color.white;
         GUI.Label(rect, symbol, pressed ? GameUITheme.HeadingStyle : GameUITheme.MutedStyle);

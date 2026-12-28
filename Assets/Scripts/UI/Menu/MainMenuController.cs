@@ -1,195 +1,340 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public class MainMenuController : MonoBehaviour
 {
-    [Header("Nome exato da cena do Sistema Solar (Build Settings)")]
+    [Header("Scene names")]
     public string gameplaySceneName = "SolarSystem";
-
-    [Header("Cena do teste de inimigos")]
     public string enemyTestSceneName = "EnemyMovement_Test";
     public string enemyStressTestSceneName = "SampleScene";
-    private bool showEnemyTestChooser;
-    private CanvasGroup menuCanvasGroup;
+
+    [Header("Appearance")]
+    [Tooltip("Use the supplied button lettering. Disable to use editable TextMesh Pro labels.")]
+    public bool useArtworkLabels = true;
+
+    private const string ResourceRoot = "CommandConsole/";
+    private RectTransform composition;
+    private GameObject dialog;
+    private readonly List<Sprite> generatedSprites = new List<Sprite>();
+    private readonly List<Selectable> menuItems = new List<Selectable>();
+    private CanvasGroup menuGroup;
+    private CanvasScaler canvasScaler;
+    private RectTransform sweep;
+    private readonly List<RawImage> contacts = new List<RawImage>();
+    private bool reduceMotion;
 
     void Awake()
     {
-        Canvas menuCanvas = FindFirstObjectByType<Canvas>();
-        if (menuCanvas != null)
-        {
-            CanvasGroup legacyGroup = menuCanvas.GetComponent<CanvasGroup>();
-            if (legacyGroup == null) legacyGroup = menuCanvas.gameObject.AddComponent<CanvasGroup>();
-            legacyGroup.alpha = 0f;
-            legacyGroup.interactable = false;
-            legacyGroup.blocksRaycasts = false;
-            menuCanvas.enabled = false;
-        }
+        reduceMotion = PlayerPrefs.GetInt("CommandConsole.ReduceMotion", 0) != 0;
+        Canvas legacyCanvas = FindAnyObjectByType<Canvas>();
+        if (legacyCanvas != null) legacyCanvas.enabled = false;
 
-        BuildPortfolioMenu();
-    }
+        if (FindAnyObjectByType<EventSystem>() == null)
+            new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
 
-    void BuildPortfolioMenu()
-    {
-        GameObject canvasObject = new GameObject("PortfolioMainMenu", typeof(RectTransform), typeof(Canvas),
-            typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(CanvasGroup));
-        Canvas portfolioCanvas = canvasObject.GetComponent<Canvas>();
-        portfolioCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        portfolioCanvas.sortingOrder = 150;
+        GameObject canvasObject = new GameObject("CommandConsole", typeof(RectTransform),
+            typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas canvas = canvasObject.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 150;
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
+        canvasScaler = scaler;
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
-        menuCanvasGroup = canvasObject.GetComponent<CanvasGroup>();
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        UpdateCanvasScale();
 
-        Image background = CreateImage("Space", canvasObject.transform,
-            new Vector2(0f, 0f), new Vector2(1f, 1f), GameUITheme.Background);
-        background.raycastTarget = false;
-        Image leftPanel = CreateImage("CommandPanel", canvasObject.transform,
-            new Vector2(0.055f, 0.12f), new Vector2(0.55f, 0.84f), new Color32(9, 14, 17, 255));
-        leftPanel.raycastTarget = false;
-        Image rightPanel = CreateImage("BriefingPanel", canvasObject.transform,
-            new Vector2(0.60f, 0.12f), new Vector2(0.945f, 0.84f), new Color32(8, 13, 16, 255));
-        rightPanel.raycastTarget = false;
+        GameObject backdrop = new GameObject("Space", typeof(RectTransform), typeof(Image));
+        backdrop.transform.SetParent(canvasObject.transform, false);
+        RectTransform backdropRect = backdrop.GetComponent<RectTransform>();
+        backdropRect.anchorMin = Vector2.zero;
+        backdropRect.anchorMax = Vector2.one;
+        backdropRect.offsetMin = backdropRect.offsetMax = Vector2.zero;
+        backdrop.GetComponent<Image>().color = GameUITheme.Space;
+        backdrop.GetComponent<Image>().raycastTarget = false;
 
-        CreateImage("TopRule", canvasObject.transform, new Vector2(0.055f, 0.87f),
-            new Vector2(0.945f, 0.872f), GameUITheme.Dim).raycastTarget = false;
-        CreateImage("PanelAccent", canvasObject.transform, new Vector2(0.055f, 0.838f),
-            new Vector2(0.55f, 0.842f), GameUITheme.Accent).raycastTarget = false;
-        CreateImage("BriefingAccent", canvasObject.transform, new Vector2(0.60f, 0.838f),
-            new Vector2(0.945f, 0.842f), GameUITheme.Blue).raycastTarget = false;
+        GameObject root = new GameObject("16 by 9 composition", typeof(RectTransform), typeof(CanvasGroup));
+        composition = root.GetComponent<RectTransform>();
+        composition.SetParent(canvasObject.transform, false);
+        composition.anchorMin = composition.anchorMax = new Vector2(0.5f, 0.5f);
+        composition.pivot = new Vector2(0.5f, 0.5f);
+        composition.anchoredPosition = Vector2.zero;
+        composition.sizeDelta = new Vector2(1920, 1080);
+        menuGroup = root.GetComponent<CanvasGroup>();
 
-        CreateText("Identity", canvasObject.transform, new Vector2(0.06f, 0.89f),
-            new Vector2(0.55f, 0.96f), 18f, GameUITheme.Foreground,
-            "ERNEMETH  //  REDE DE DEFESA ORBITAL", TextAlignmentOptions.MidlineLeft, 1.2f);
-        CreateText("BuildLabel", canvasObject.transform, new Vector2(0.70f, 0.89f),
-            new Vector2(0.94f, 0.96f), 14f, GameUITheme.Muted,
-            "PROTOCOLO 01   •   V2 / 1989", TextAlignmentOptions.MidlineRight, 0.6f);
+        AddLayer("Layers/Background_Grid", 0, 0, 1920, 1080);
+        AddOrbitalMap();
+        AddLayer("Layers/HUD_Telemetry", 0, 0, 1920, 1080);
+        AddLayer("Layers/Game_Title", 92, 151, 570, 145);
 
-        CreateText("Title", canvasObject.transform, new Vector2(0.085f, 0.675f),
-            new Vector2(0.52f, 0.79f), 68f, GameUITheme.Foreground,
-            "ERNEMETH", TextAlignmentOptions.MidlineLeft, 1.8f);
-        CreateText("Subtitle", canvasObject.transform, new Vector2(0.09f, 0.625f),
-            new Vector2(0.52f, 0.68f), 17f, GameUITheme.Accent,
-            "SISTEMA DE COMANDO  /  CAMPANHA SOLAR", TextAlignmentOptions.MidlineLeft, 0.8f);
-        CreateText("CommandLabel", canvasObject.transform, new Vector2(0.09f, 0.55f),
-            new Vector2(0.50f, 0.60f), 13f, GameUITheme.Muted,
-            "SELECIONE UMA OPERAÇÃO", TextAlignmentOptions.MidlineLeft, 1f);
+        AddMenuButton("01_Story", "INICIAR HISTÓRIA", 350, OnStoryModeClicked, true);
+        AddMenuButton("02_Skirmish", "DECLARAR GUERRA", 440, OpenSkirmish, false);
+        AddMenuButton("03_Almanac", "ALMANAQUE", 530, () => OpenInfo("ALMANAQUE",
+            "NETUNO / SETOR EXTERIOR\n\nA Voyager 2 é a referência da primeira missão. Investigue o último sinal recebido perto de Netuno."), false);
+        AddMenuButton("04_Settings", "CONFIGURAÇÕES", 620, OpenSettings, false);
+        AddMenuButton("05_Manual", "MANUAL", 710, () => OpenInfo("MANUAL",
+            "MENU\nUse as setas para navegar e Enter para selecionar. Esc fecha os painéis.\n\nCAMPANHA\nEspaço ou Enter avança os cartões do prólogo."), false);
+        AddMenuButton("06_Credits", "CRÉDITOS", 800, () => OpenInfo("CRÉDITOS",
+            "ERNEMETH\nO jogo do comandante\n\nÍcones do menu: Lucide. Licença incluída nos arquivos do projeto."), false);
 
-        CreateMenuButton(canvasObject.transform, new Vector2(0.085f, 0.445f), new Vector2(0.52f, 0.525f),
-            "01   /   MODO HISTÓRIA", "VOYAGER 2  •  NETUNO", OnStoryModeClicked, GameUITheme.Accent);
-        CreateMenuButton(canvasObject.transform, new Vector2(0.085f, 0.345f), new Vector2(0.52f, 0.425f),
-            "02   /   MODO LIVRE", "SISTEMA SOLAR  •  LIVRE", OnSandboxClicked, GameUITheme.Blue);
-        CreateMenuButton(canvasObject.transform, new Vector2(0.085f, 0.245f), new Vector2(0.52f, 0.325f),
-            "03   /   TESTES DE INIMIGOS", "PERSEGUIÇÃO  •  ESCALA", OnEnemyTestClicked, GameUITheme.Muted);
-        CreateMenuButton(canvasObject.transform, new Vector2(0.085f, 0.145f), new Vector2(0.52f, 0.225f),
-            "04   /   ENCERRAR", "FECHAR A SESSÃO", OnQuitClicked, GameUITheme.Dim);
-
-        CreateText("TelemetryLabel", canvasObject.transform, new Vector2(0.625f, 0.765f),
-            new Vector2(0.92f, 0.81f), 13f, GameUITheme.Muted,
-            "TELEMETRIA  //  SINAL DE LONGO ALCANCE", TextAlignmentOptions.MidlineLeft, 0.8f);
-        CreateText("LocationTitle", canvasObject.transform, new Vector2(0.625f, 0.665f),
-            new Vector2(0.92f, 0.75f), 40f, GameUITheme.Foreground,
-            "NETUNO", TextAlignmentOptions.MidlineLeft, 1.6f);
-        CreateText("LocationSubtitle", canvasObject.transform, new Vector2(0.625f, 0.61f),
-            new Vector2(0.92f, 0.665f), 15f, GameUITheme.Blue,
-            "SETOR EXTERIOR  /  30.1 UA", TextAlignmentOptions.MidlineLeft, 0.7f);
-        CreateSignalTrace(canvasObject.transform);
-        CreateImage("Divider", canvasObject.transform, new Vector2(0.625f, 0.35f),
-            new Vector2(0.92f, 0.352f), GameUITheme.Dim).raycastTarget = false;
-        CreateText("AlertLabel", canvasObject.transform, new Vector2(0.625f, 0.285f),
-            new Vector2(0.92f, 0.335f), 13f, GameUITheme.Accent,
-            "ANOMALIA  /  PRIORIDADE ALTA", TextAlignmentOptions.MidlineLeft, 0.8f);
-        CreateText("AlertBody", canvasObject.transform, new Vector2(0.625f, 0.17f),
-            new Vector2(0.92f, 0.28f), 18f, GameUITheme.Foreground,
-            "Telemetria fragmentada detectada perto da trajetória da Voyager 2.", TextAlignmentOptions.TopLeft, 0.25f);
-
-        CreateText("Footer", canvasObject.transform, new Vector2(0.06f, 0.035f),
-            new Vector2(0.94f, 0.085f), 12f, GameUITheme.Muted,
-            "ERNEMETH RTS   //   CONTROLE DE MISSÃO   •   SISTEMA DE PROTÓTIPO", TextAlignmentOptions.MidlineLeft, 0.8f);
+        Button tools = AddTextButton(composition, "TESTES DE DESENVOLVIMENTO", 670, 1004, 350, 48, OpenDevelopment);
+        menuItems.Add(tools);
+        Button quit = AddTextButton(composition, "ENCERRAR", 1040, 1004, 155, 48, OnQuitClicked);
+        menuItems.Add(quit);
+        LinkVertical(menuItems);
+        EventSystem.current?.SetSelectedGameObject(menuItems[0].gameObject);
     }
 
-    void CreateSignalTrace(Transform parent)
+    void Update()
     {
-        float[] heights = { 0.11f, 0.16f, 0.09f, 0.23f, 0.15f, 0.36f, 0.22f, 0.13f, 0.29f, 0.18f,
-            0.44f, 0.19f, 0.13f, 0.31f, 0.16f, 0.25f, 0.12f, 0.38f, 0.21f, 0.14f,
-            0.28f, 0.18f, 0.41f, 0.17f, 0.10f, 0.32f, 0.20f, 0.13f, 0.26f, 0.16f };
-        for (int i = 0; i < heights.Length; i++)
+        UpdateCanvasScale();
+        if (!reduceMotion && sweep != null)
         {
-            float xMin = 0.625f + i * 0.0094f;
-            float barWidth = 0.0024f;
-            float yCenter = 0.46f;
-            float halfHeight = heights[i] * 0.25f;
-            Color color = i % 5 == 0 ? GameUITheme.Accent : new Color32(65, 144, 142, 190);
-            CreateImage("SignalBar", parent, new Vector2(xMin, yCenter - halfHeight),
-                new Vector2(xMin + barWidth, yCenter + halfHeight), color).raycastTarget = false;
+            sweep.localRotation = Quaternion.Euler(0, 0, -Time.unscaledTime * (360f / 26f));
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                Color color = Color.white;
+                color.a = 0.88f + 0.12f * Mathf.Sin(Time.unscaledTime * 1.5f + i * 2f);
+                contacts[i].color = color;
+            }
         }
+        if (dialog != null && Input.GetKeyDown(KeyCode.Escape)) CloseDialog();
     }
 
-    Image CreateImage(string objectName, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Color color)
+    void UpdateCanvasScale()
     {
-        GameObject imageObject = new GameObject(objectName, typeof(RectTransform), typeof(Image));
-        imageObject.transform.SetParent(parent, false);
-        RectTransform rect = imageObject.GetComponent<RectTransform>();
-        rect.anchorMin = anchorMin;
-        rect.anchorMax = anchorMax;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
-        Image image = imageObject.GetComponent<Image>();
-        image.color = color;
+        if (canvasScaler == null) return;
+        float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+        canvasScaler.matchWidthOrHeight = aspect < 16f / 9f ? 0f : 1f;
+    }
+
+    RawImage AddLayer(string path, float x, float y, float width, float height)
+    {
+        Texture2D texture = Resources.Load<Texture2D>(ResourceRoot + path);
+        if (texture == null)
+        {
+            Debug.LogWarning("Missing command console layer: " + path, this);
+            return null;
+        }
+        RectTransform rect = Place(path, composition, x, y, width, height, typeof(RawImage));
+        RawImage image = rect.GetComponent<RawImage>();
+        image.texture = texture;
+        image.raycastTarget = false;
         return image;
     }
 
-    TextMeshProUGUI CreateText(string objectName, Transform parent, Vector2 anchorMin, Vector2 anchorMax,
-        float fontSize, Color color, string value, TextAlignmentOptions alignment, float characterSpacing)
+    void AddOrbitalMap()
     {
-        GameObject textObject = new GameObject(objectName, typeof(RectTransform), typeof(TextMeshProUGUI));
-        textObject.transform.SetParent(parent, false);
-        RectTransform rect = textObject.GetComponent<RectTransform>();
-        rect.anchorMin = anchorMin;
-        rect.anchorMax = anchorMax;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
-        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
+        string[] names = { "Orbits", "Sweep", "Scale", "Neptune", "Triton", "Nereid",
+            "Azimuth", "Neptune_Label", "Human_Fleet", "Swarm_01", "Swarm_02", "Swarm_03" };
+        foreach (string name in names)
+        {
+            if (Resources.Load<Texture2D>(ResourceRoot + "Orbit/" + name) != null) continue;
+            AddLayer("Layers/Orbital_Map", 0, 0, 1920, 1080);
+            return;
+        }
+
+        AddLayer("Orbit/Orbits", 786, 37, 948, 948);
+        RawImage sweepImage = AddLayer("Orbit/Sweep", 844, 95, 832, 832);
+        sweep = sweepImage.rectTransform;
+        sweep.pivot = new Vector2(0.5f, 0.5f);
+        sweep.anchoredPosition += new Vector2(416, -416);
+        sweepImage.color = new Color(1, 1, 1, 0.7f);
+        AddLayer("Orbit/Scale", 834, 85, 852, 852);
+        AddLayer("Orbit/Neptune", 1072, 323, 376, 376);
+        AddLayer("Orbit/Triton", 1030.66f, 302.31f, 120, 56);
+        AddLayer("Orbit/Nereid", 1307.65f, 816.68f, 120, 56);
+        AddLayer("Orbit/Azimuth", 0, 0, 1920, 1080);
+        AddLayer("Orbit/Neptune_Label", 1346, 607, 294, 87);
+        AddLayer("Orbit/Human_Fleet", 794, 599, 360, 215);
+        contacts.Add(AddLayer("Orbit/Swarm_01", 1360, 138, 472, 345));
+        contacts.Add(AddLayer("Orbit/Swarm_02", 856, 289, 175, 226));
+        contacts.Add(AddLayer("Orbit/Swarm_03", 1464, 408, 175, 161));
+    }
+
+    void AddMenuButton(string folder, string label, float y, Action action, bool darkText)
+    {
+        RectTransform rect = Place(label, composition, 96, y, 554, 76, typeof(Image), typeof(CommandMenuButton));
+        Image image = rect.GetComponent<Image>();
+        string path = ResourceRoot + "Buttons/" + folder + "/";
+        string suffix = useArtworkLabels ? "" : "_NoText";
+        image.sprite = LoadButtonSprite(path + "Normal" + suffix);
+        CommandMenuButton button = rect.GetComponent<CommandMenuButton>();
+        button.targetGraphic = image;
+        button.transition = Selectable.Transition.SpriteSwap;
+        Sprite hover = LoadButtonSprite(path + "Hover" + suffix);
+        SpriteState states = button.spriteState;
+        states.highlightedSprite = hover;
+        states.selectedSprite = hover;
+        states.pressedSprite = LoadButtonSprite(path + "Pressed" + suffix);
+        button.spriteState = states;
+        button.onClick.AddListener(() => action());
+        if (!useArtworkLabels)
+        {
+            TextMeshProUGUI text = AddText(rect, label, 104, 0, 430, 76, 24,
+                darkText ? GameUITheme.Ink : GameUITheme.Foreground);
+            text.fontStyle = FontStyles.Bold;
+            text.characterSpacing = 2;
+            button.SetLabel(text, darkText);
+        }
+        menuItems.Add(button);
+    }
+
+    Sprite LoadButtonSprite(string path)
+    {
+        Texture2D texture = Resources.Load<Texture2D>(path);
+        if (texture == null)
+        {
+            Debug.LogWarning("Missing command console button: " + path, this);
+            return null;
+        }
+        Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+        generatedSprites.Add(sprite);
+        return sprite;
+    }
+
+    static RectTransform Place(string name, Transform parent, float x, float y, float width, float height, params Type[] components)
+    {
+        GameObject obj = new GameObject(name, typeof(RectTransform));
+        foreach (Type component in components) obj.AddComponent(component);
+        RectTransform rect = obj.GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
+        rect.pivot = new Vector2(0, 1);
+        rect.anchoredPosition = new Vector2(x, -y);
+        rect.sizeDelta = new Vector2(width, height);
+        return rect;
+    }
+
+    static TextMeshProUGUI AddText(Transform parent, string value, float x, float y, float width, float height, float size, Color color)
+    {
+        RectTransform rect = Place("Label", parent, x, y, width, height, typeof(TextMeshProUGUI));
+        TextMeshProUGUI text = rect.GetComponent<TextMeshProUGUI>();
         text.font = TMP_Settings.defaultFontAsset;
-        text.fontSize = fontSize;
-        text.color = color;
         text.text = value;
-        text.alignment = alignment;
-        text.characterSpacing = characterSpacing;
-        text.enableWordWrapping = true;
+        text.fontSize = size;
+        text.color = color;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
         text.raycastTarget = false;
         return text;
     }
 
-    void CreateMenuButton(Transform parent, Vector2 anchorMin, Vector2 anchorMax,
-        string title, string detail, Action action, Color accent)
+    static Button AddTextButton(Transform parent, string label, float x, float y, float width, float height, Action action)
     {
-        Image image = CreateImage(title, parent, anchorMin, anchorMax, new Color32(13, 21, 23, 255));
-        image.raycastTarget = true;
-        Button button = image.gameObject.AddComponent<Button>();
+        RectTransform rect = Place(label, parent, x, y, width, height, typeof(Image), typeof(Button));
+        Image image = rect.GetComponent<Image>();
+        image.color = Color.white;
+        Button button = rect.GetComponent<Button>();
         button.targetGraphic = image;
-        button.transition = Selectable.Transition.ColorTint;
         ColorBlock colors = button.colors;
-        colors.normalColor = new Color32(13, 21, 23, 255);
-        colors.highlightedColor = new Color32(22, 35, 36, 255);
-        colors.pressedColor = new Color32(28, 49, 47, 255);
+        colors.normalColor = GameUITheme.Panel;
+        colors.highlightedColor = new Color32(34, 72, 94, 255);
         colors.selectedColor = colors.highlightedColor;
-        colors.fadeDuration = 0.12f;
+        colors.pressedColor = new Color32(45, 92, 117, 255);
         button.colors = colors;
         button.onClick.AddListener(() => action());
+        AddText(rect, label, 12, 0, width - 24, height, 16, GameUITheme.Foreground);
+        return button;
+    }
 
-        Image accentBar = CreateImage("ActiveMark", image.transform,
-            new Vector2(0f, 0f), new Vector2(0.008f, 1f), accent);
-        accentBar.raycastTarget = false;
-        CreateText("Command", image.transform, new Vector2(0.035f, 0.38f),
-            new Vector2(0.96f, 0.92f), 20f, GameUITheme.Foreground, title,
-            TextAlignmentOptions.MidlineLeft, 0.5f);
-        CreateText("Detail", image.transform, new Vector2(0.035f, 0.08f),
-            new Vector2(0.96f, 0.38f), 11f, GameUITheme.Muted, detail,
-            TextAlignmentOptions.MidlineLeft, 0.7f);
+    static void LinkVertical(List<Selectable> items)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            Navigation nav = items[i].navigation;
+            nav.mode = Navigation.Mode.Explicit;
+            nav.selectOnUp = items[(i + items.Count - 1) % items.Count];
+            nav.selectOnDown = items[(i + 1) % items.Count];
+            items[i].navigation = nav;
+        }
+    }
+
+    RectTransform OpenDialog(string title)
+    {
+        if (dialog != null) CloseDialog();
+        menuGroup.interactable = false;
+        menuGroup.blocksRaycasts = false;
+        RectTransform overlay = Place("Dialog", composition.parent, 0, 0, 1920, 1080, typeof(Image));
+        overlay.anchorMin = overlay.anchorMax = new Vector2(0.5f, 0.5f);
+        overlay.pivot = new Vector2(0.5f, 0.5f);
+        overlay.anchoredPosition = Vector2.zero;
+        dialog = overlay.gameObject;
+        overlay.GetComponent<Image>().color = new Color32(3, 8, 14, 215);
+        RectTransform panel = Place("Panel", overlay, 510, 270, 900, 540, typeof(Image));
+        panel.GetComponent<Image>().color = GameUITheme.Panel;
+        RectTransform rule = Place("Rule", panel, 0, 0, 900, 2, typeof(Image));
+        rule.GetComponent<Image>().color = GameUITheme.Accent;
+        AddText(panel, title, 42, 26, 810, 62, 28, GameUITheme.Accent);
+        return panel;
+    }
+
+    void OpenInfo(string title, string body)
+    {
+        RectTransform panel = OpenDialog(title);
+        AddText(panel, body, 42, 102, 810, 300, 22, GameUITheme.Foreground);
+        Button back = AddTextButton(panel, "VOLTAR", 42, 440, 220, 58, CloseDialog);
+        back.Select();
+    }
+
+    void OpenSettings()
+    {
+        RectTransform panel = OpenDialog("CONFIGURAÇÕES");
+        AddText(panel, "MODO DE EXIBIÇÃO", 42, 100, 810, 55, 20, GameUITheme.Muted);
+        Button display = AddTextButton(panel, Screen.fullScreen ? "TELA CHEIA" : "JANELA", 42, 170, 320, 58, () =>
+        {
+            Screen.fullScreen = !Screen.fullScreen;
+            OpenSettings();
+        });
+        Button motion = AddTextButton(panel, reduceMotion ? "ANIMAÇÃO REDUZIDA / ATIVA" : "ANIMAÇÃO REDUZIDA / INATIVA",
+            42, 250, 430, 58, () =>
+            {
+                reduceMotion = !reduceMotion;
+                if (reduceMotion)
+                {
+                    if (sweep != null) sweep.localRotation = Quaternion.identity;
+                    foreach (RawImage contact in contacts) contact.color = Color.white;
+                }
+                PlayerPrefs.SetInt("CommandConsole.ReduceMotion", reduceMotion ? 1 : 0);
+                PlayerPrefs.Save();
+                OpenSettings();
+            });
+        Button back = AddTextButton(panel, "VOLTAR", 42, 440, 220, 58, CloseDialog);
+        LinkVertical(new List<Selectable> { display, motion, back });
+        display.Select();
+    }
+
+    void OpenSkirmish()
+    {
+        RectTransform panel = OpenDialog("DECLARAR GUERRA");
+        AddText(panel, "A configuração de escaramuça ainda está em desenvolvimento. O Modo Livre abre o mapa do Sistema Solar.",
+            42, 102, 810, 125, 22, GameUITheme.Foreground);
+        Button free = AddTextButton(panel, "ABRIR MODO LIVRE", 42, 260, 320, 58, OnSandboxClicked);
+        Button back = AddTextButton(panel, "VOLTAR", 42, 440, 220, 58, CloseDialog);
+        LinkVertical(new List<Selectable> { free, back });
+        free.Select();
+    }
+
+    void OpenDevelopment()
+    {
+        RectTransform panel = OpenDialog("CENÁRIOS DE DESENVOLVIMENTO");
+        Button small = AddTextButton(panel, "PERSEGUIÇÃO / 3.000", 42, 110, 380, 64, () => LoadDevelopmentScene(enemyTestSceneName));
+        Button large = AddTextButton(panel, "ESCALA / 30.000", 42, 198, 380, 64, () => LoadDevelopmentScene(enemyStressTestSceneName));
+        Button back = AddTextButton(panel, "VOLTAR", 42, 440, 220, 58, CloseDialog);
+        LinkVertical(new List<Selectable> { small, large, back });
+        small.Select();
+    }
+
+    void CloseDialog()
+    {
+        if (dialog != null) Destroy(dialog);
+        dialog = null;
+        menuGroup.interactable = true;
+        menuGroup.blocksRaycasts = true;
+        if (EventSystem.current != null && menuItems.Count > 0) menuItems[0].Select();
     }
 
     public void OnStoryModeClicked()
@@ -201,63 +346,16 @@ public class MainMenuController : MonoBehaviour
     public void OnSandboxClicked()
     {
         GameLaunchContext.Mode = GameLaunchMode.Sandbox;
-        // Placeholder por enquanto — mesma cena, sem parâmetros de sandbox ainda
         SceneManager.LoadScene(gameplaySceneName);
     }
 
-    public void OnOptionsClicked()
-    {
-        Debug.Log("Opções — ainda não implementado");
-    }
-
-    public void OnEnemyTestClicked()
-    {
-        showEnemyTestChooser = true;
-        SetMenuCanvasInteractable(false);
-    }
-
-    void OnGUI()
-    {
-        if (!showEnemyTestChooser) return;
-
-        const float width = 460f;
-        const float height = 252f;
-        Rect panel = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
-        GameUITheme.DrawPanel(panel);
-        GUI.Label(new Rect(panel.x + 20f, panel.y + 15f, width - 40f, 26f), "SELEÇÃO DE CENÁRIO // INIMIGOS", GameUITheme.HeadingStyle);
-        GUI.Label(new Rect(panel.x + 20f, panel.y + 48f, width - 40f, 36f), "Escolha entre combate com alvo e teste de escala.", GameUITheme.MutedStyle);
-
-        if (GameUITheme.Button(new Rect(panel.x + 20f, panel.y + 96f, width - 40f, 42f), "01  Perseguição e ataque — 3.000 inimigos"))
-        {
-            LoadDevelopmentScene(enemyTestSceneName);
-            return;
-        }
-
-        if (GameUITheme.Button(new Rect(panel.x + 20f, panel.y + 146f, width - 40f, 42f), "02  Teste de escala — 30.000 inimigos"))
-        {
-            LoadDevelopmentScene(enemyStressTestSceneName);
-            return;
-        }
-
-        if (GameUITheme.Button(new Rect(panel.x + 20f, panel.y + 202f, width - 40f, 32f), "Voltar ao menu"))
-        {
-            showEnemyTestChooser = false;
-            SetMenuCanvasInteractable(true);
-        }
-    }
+    public void OnOptionsClicked() => OpenSettings();
+    public void OnEnemyTestClicked() => OpenDevelopment();
 
     void LoadDevelopmentScene(string sceneName)
     {
         GameLaunchContext.Mode = GameLaunchMode.Development;
         SceneManager.LoadScene(sceneName);
-    }
-
-    void SetMenuCanvasInteractable(bool interactable)
-    {
-        if (menuCanvasGroup == null) return;
-        menuCanvasGroup.alpha = interactable ? 1f : 0.24f;
-        menuCanvasGroup.interactable = interactable;
-        menuCanvasGroup.blocksRaycasts = interactable;
     }
 
     public void OnQuitClicked()
@@ -266,5 +364,11 @@ public class MainMenuController : MonoBehaviour
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #endif
+    }
+
+    void OnDestroy()
+    {
+        foreach (Sprite sprite in generatedSprites)
+            if (sprite != null) Destroy(sprite);
     }
 }

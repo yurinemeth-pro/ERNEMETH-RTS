@@ -27,3 +27,7 @@
 ## Changing a decision
 
 When the owner changes a confirmed direction, update its row and the relevant design document. Keep historical implementation notes in `DEVLOG.md` as history, but do not let an obsolete TODO override the current decision.
+
+## D-018 — Command console visual identity
+
+**Confirmed direction.** Use the owner-supplied `ERNEMETH_UI.zip` as the starting reference for the main menu and wider UI. Apply its dark slate, cyan, ice and warning colors to shared interface styles. Preserve world art and existing game flows. See [Art Guide](ART_GUIDE.md) for the integration and remaining limitations.
