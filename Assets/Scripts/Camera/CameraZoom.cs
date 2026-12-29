@@ -3,6 +3,7 @@ using System.Collections;
 using System;
 using System.Collections.Generic;
 
+[DefaultExecutionOrder(50)]
 public class CameraZoom : MonoBehaviour
 {
     public event Action<OrbitalBody, int, Vector3> QuadrantSelected;
@@ -45,6 +46,7 @@ public class CameraZoom : MonoBehaviour
     private OrbitalBody lockedBody;
     private OrbitalBody hoveredBody;
     private Transform followTarget;
+    private bool tacticalView;
 
     private int hoveredQuadrant = -1;
     private int selectedQuadrant = -1;
@@ -89,6 +91,8 @@ public class CameraZoom : MonoBehaviour
     {
         HandleZoom();
         ApplyZoomSmoothing();
+        // Tactical following has no map hover or sector interaction.
+        if (tacticalView || followTarget != null) return;
         HandleHover();
         HandleClick();
         HandlePan();
@@ -446,6 +450,12 @@ public class CameraZoom : MonoBehaviour
         }
     }
 
+    public void SetTacticalView(bool enabled)
+    {
+        tacticalView = enabled;
+        if (!enabled) followTarget = null;
+    }
+
     void TryClickQuadrant(int quadrant)
     {
         bool shouldZoomIntoQuadrant = selectedQuadrant < 0;
@@ -593,8 +603,10 @@ public class CameraZoom : MonoBehaviour
     {
         if (followTarget != null)
         {
-            Vector3 pos = followTarget.position;
-            transform.position = new Vector3(pos.x, pos.y, transform.position.z);
+            // Follow after movement in the same frame so the ship stays fixed
+            // on screen. Tactical transforms are near the world origin.
+            Vector3 target = followTarget.position;
+            transform.position = new Vector3(target.x, target.y, transform.position.z);
             return;
         }
 

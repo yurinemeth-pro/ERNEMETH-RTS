@@ -182,3 +182,18 @@ repositorio: GitHub público, GPL-3.0, Git LFS ativo
 - Reduced the previous queen multiplier from 20× to 4× and worker multiplier from 10× to 2× (approximately one-fifth their preceding rendered size). Preserved the worker contact range and distant dot LOD.
 - Replaced the large sector signal circle with three small, slow blinking target pips that switch off when the marked sector is selected. Existing capture-zone rings remain the encounter's blinking indicators. Restored a thin planet focus halo and moved quadrant spokes in front of the sphere; Moon uses three configured divisions and Neptune inherits six.
 - Updated the current design, architecture, art, performance, decisions, and roadmap notes. Static inspection only; no Unity compile, build, or Play Mode was run.
+
+### Movement correction (2026-12-28)
+
+- Compared the supplied GameMaker player, worker and camera events with the campaign and the 3,000/30,000-unit test scripts. The test attack branch stopped workers at the target, bypassing erratic movement. Tactical movement also added small steps directly to large float coordinates near Neptune.
+- Player controls retain heading-based acceleration, turning and braking on the arrows and WASD. Removed the temporary boost and propulsion trail. No dogfight automation was added.
+- Workers now share approach and departure movement across campaign and tests. Discrete heading/speed changes and periodically sampled separation preserve individual variation. Contact checks use the swept movement segment.
+- Added double-precision position accumulation for tactical units and camera follow. Tactical follow uses time-based smoothing and skips map hover while following.
+- C# compilation was checked with Unity's bundled Roslyn compiler and the project's existing Unity reference list. Visual Play Mode and performance measurements remain unverified.
+
+### Tactical rendering and speed correction (2026-12-28)
+
+- The previous precision fix still placed render transforms and the camera millions of units from the origin. The Neptune encounter now switches to a local origin after the map transition, using the Tactical Space layer to separate its rendering from the map.
+- Tactical camera follow runs after player movement with no follow delay. The starfield updates after the camera. Hidden orbital and solar-ray updates are suspended during the encounter and restored on cleanup.
+- Doubled the configured Neptune worker speed from 0.3 to 0.6 arena heights per second. The scene sizes and damage settings remain unchanged.
+- C# compilation was checked using the Unity reference list. Visual verification of movement and frame pacing is still required.

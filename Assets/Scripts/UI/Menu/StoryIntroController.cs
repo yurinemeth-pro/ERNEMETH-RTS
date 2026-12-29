@@ -42,7 +42,7 @@ public class StoryIntroController : MonoBehaviour
         [Tooltip("Multiplicador final do sprite da rainha. Tamanho final = altura da arena × base × multiplicador.")]
         [Min(0.1f)] public float queenVisualScaleMultiplier = 4f;
         [Tooltip("Velocidade máxima do inimigo, como fração da altura da arena por segundo.")]
-        [Min(0.01f)] public float workerMaxSpeedArenaHeightsPerSecond = 0.18f;
+        [Min(0.01f)] public float workerMaxSpeedArenaHeightsPerSecond = 0.36f;
         [Tooltip("Abaixo deste tamanho projetado na tela, o sprite detalhado vira um ponto. Medido em pixels.")]
         [Min(1f)] public float workerDetailedSpriteMinPixels = 18f;
         [Tooltip("Diâmetro fixo, em pixels da tela, dos inimigos no modo ponto.")]

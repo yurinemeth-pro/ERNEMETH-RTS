@@ -2939,7 +2939,7 @@ MonoBehaviour:
     workerVisualScaleMultiplier: 0.6
     queenDiameterArenaFraction: 4
     queenVisualScaleMultiplier: 0.3
-    workerMaxSpeedArenaHeightsPerSecond: 0.3
+    workerMaxSpeedArenaHeightsPerSecond: 0.6
     workerDetailedSpriteMinPixels: 18
     workerDotDiameterPixels: 4
 --- !u!1660057539 &9223372036854775807

@@ -1,43 +1,48 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 public class EnemyUnit : MonoBehaviour
 {
-    private float nextDecisionTime;
-    private Vector2 erraticOffset;
-    
-    [Header("Patrulha")]
+    private static readonly List<EnemyUnit> ActiveUnits = new List<EnemyUnit>();
+    private int registryIndex = -1;
+    [Header("Patrol")]
     public float patrolRadius = 3f;
+    public Transform stimulus;
 
-    [Header("Estímulo (por enquanto, um alvo fixo)")]
-    public Transform stimulus; // depois vira o campo de feromônio; por ora, um ponto fixo
-
-    [Header("Interação de combate (opcional no teste)")]
+    [Header("Optional test target")]
     public Transform attackTarget;
     public float attackRange = 0.7f;
     public float attackDamage = 1f;
     public float attackInterval = 0.8f;
 
-    [Header("Movimento")]
+    [Header("Movement")]
     public float maxSpeed = 3f;
-    public float attractionStrength = 1f; // quão forte é puxado pelo estímulo
-
-    [Header("Caos individual")]
+    public float attractionStrength = 1f;
     public float jitterStrength = 0.5f;
     public float chaosResistance;
 
+    private PrecisePosition2D position;
+    private PrecisePosition2D previousTarget;
     private Vector2 velocity;
-    private EnemyCombatTarget combatTarget;
+    private Vector2 approachOffset;
+    private Vector2 departureDirection;
+    private float patrolPhase;
+    private float nextSpasmTime;
+    private float nextSeparationTime;
     private float nextAttackTime;
+    private float departureUntil;
+    private bool departing;
+    private bool hasPreviousTarget;
     private bool kamikazeMode;
+    private bool kamikazeActive = true;
     private PlayerShipController playerTarget;
+    private EnemyCombatTarget combatTarget;
     private float detectionRange;
     private float contactRange;
     private float contactDamage;
     private int contactsToDestroy;
     private int contactsMade;
-    private bool contactArmed = true;
-    private bool kamikazeActive = true;
-    private float nextContactArmTime;
+
     private SpriteRenderer visualRenderer;
     private Camera visualCamera;
     private Sprite closeRangeSprite;
@@ -51,39 +56,34 @@ public class EnemyUnit : MonoBehaviour
     private Color closeRangeColor = Color.white;
     private Color distantColor = Color.white;
 
-    void Start()
+    void OnEnable()
     {
-        nextDecisionTime = Time.time + Random.Range(0.5f, 1.5f);
-        erraticOffset = Random.insideUnitCircle.normalized;
-        chaosResistance = Random.Range(0.8f, 1.2f);
-        CacheCombatTarget();
+        position = new PrecisePosition2D(transform.position);
+        registryIndex = ActiveUnits.Count;
+        ActiveUnits.Add(this);
     }
 
-    void LateUpdate()
+    void OnDisable()
     {
-        if (!visualLodEnabled || visualRenderer == null || visualCamera == null) return;
-        if (Time.unscaledTime < nextVisualRefresh) return;
+        if (registryIndex < 0 || registryIndex >= ActiveUnits.Count) return;
+        int last = ActiveUnits.Count - 1;
+        EnemyUnit moved = ActiveUnits[last];
+        ActiveUnits[registryIndex] = moved;
+        moved.registryIndex = registryIndex;
+        ActiveUnits.RemoveAt(last);
+        registryIndex = -1;
+    }
 
-        nextVisualRefresh = Time.unscaledTime + 0.12f;
-        float detailedWorldDiameter = baseVisualDiameter * closeRangeSprite.bounds.size.x;
-        float projectedPixels = detailedWorldDiameter * visualCamera.pixelHeight /
-            (2f * Mathf.Max(0.01f, visualCamera.orthographicSize));
-        visualRenderer.enabled = true;
-        bool useDetailedSprite = projectedPixels >= detailedSpriteMinPixels;
-        visualRenderer.sprite = useDetailedSprite ? closeRangeSprite : distantSprite;
-        if (useDetailedSprite)
-        {
-            visualRenderer.transform.localScale = Vector3.one * baseVisualDiameter;
-            visualRenderer.color = closeRangeColor;
-            return;
-        }
-
-        float worldUnitsPerPixel = 2f * visualCamera.orthographicSize /
-            Mathf.Max(1, visualCamera.pixelHeight);
-        float dotWorldDiameter = dotDiameterPixels * worldUnitsPerPixel;
-        float dotSpriteDiameter = Mathf.Max(0.001f, distantSprite.bounds.size.x);
-        visualRenderer.transform.localScale = Vector3.one * (dotWorldDiameter / dotSpriteDiameter);
-        visualRenderer.color = distantColor;
+    void Start()
+    {
+        chaosResistance = Random.Range(0.8f, 1.2f);
+        patrolPhase = Random.Range(0f, Mathf.PI * 2f);
+        float angle = Random.Range(0f, Mathf.PI * 2f);
+        approachOffset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        velocity = approachOffset * maxSpeed * Random.Range(0.05f, 0.2f);
+        nextSpasmTime = Time.time + Random.Range(0.5f, 1.5f);
+        nextSeparationTime = Time.time + Random.Range(15f, 25f) / 60f;
+        CacheCombatTarget();
     }
 
     public void SetKamikazeActive(bool active)
@@ -127,7 +127,8 @@ public class EnemyUnit : MonoBehaviour
         distantColor = dotTint;
         spriteFacesRight = spriteForwardIsRight;
         visualRenderer = GetComponent<SpriteRenderer>();
-        visualLodEnabled = visualRenderer != null && visualCamera != null && closeRangeSprite != null && distantSprite != null;
+        visualLodEnabled = visualRenderer != null && visualCamera != null &&
+            closeRangeSprite != null && distantSprite != null;
     }
 
     void CacheCombatTarget()
@@ -137,146 +138,168 @@ public class EnemyUnit : MonoBehaviour
 
     void Update()
     {
-        if (kamikazeMode)
+        float deltaTime = Time.deltaTime;
+        if (deltaTime <= 0f || (kamikazeMode && !kamikazeActive)) return;
+
+        bool hasTarget = attackTarget != null &&
+            (kamikazeMode ? playerTarget != null && playerTarget.IsOperational :
+                combatTarget == null || combatTarget.currentHealth > 0f);
+        PrecisePosition2D targetPosition = hasTarget
+            ? (kamikazeMode ? playerTarget.Position : new PrecisePosition2D(attackTarget.position))
+            : position;
+        Vector2 toTarget = position.DeltaTo(targetPosition);
+        float range = kamikazeMode ? contactRange : Mathf.Max(0.01f, attackRange);
+        float distance = toTarget.magnitude;
+        bool hunting = hasTarget && (!kamikazeMode || distance <= detectionRange);
+
+        if (!hunting)
         {
-            UpdateKamikazeBehaviour();
-            return;
+            departing = false;
+            hasPreviousTarget = false;
         }
 
-        if (attackTarget != null && UpdateAttackTarget()) return;
-        if (stimulus == null) return;
-
-        Vector2 toStimulus = (Vector2)stimulus.position - (Vector2)transform.position;
-        float distance = toStimulus.magnitude;
-
-        Vector2 desiredDirection;
-
-        if (distance > patrolRadius)
+        Vector2 direction;
+        if (hunting && departing)
         {
-            // Longe: vai direto na direção do estímulo
-            desiredDirection = toStimulus.normalized;
-        }
-        else
-        {
-            // Perto: mira num ponto tangente (perpendicular à linha até o estímulo)
-            // Isso faz a unidade "circular" em vez de tentar pousar no centro
-            Vector2 tangent = new Vector2(-toStimulus.y, toStimulus.x).normalized;
-            desiredDirection = tangent;
+            float exitDistance = Mathf.Max(range * 3f, maxSpeed * 0.6f);
+            if (distance >= exitDistance || Time.time >= departureUntil)
+                departing = false;
         }
 
-        UpdateErraticDecision();
-        Vector2 wander = erraticOffset * jitterStrength * 0.42f;
-        Vector2 finalDirection = (desiredDirection + wander).normalized;
-        MoveWithMomentum(finalDirection, Time.deltaTime);
-    }
-
-    void UpdateKamikazeBehaviour()
-    {
-        if (!kamikazeActive) return;
-        if (playerTarget == null || !playerTarget.IsOperational) return;
-
-        Vector2 position = transform.position;
-        Vector2 toPlayer = (Vector2)playerTarget.transform.position - position;
-        float distance = toPlayer.magnitude;
-
-        if (!contactArmed && (distance > contactRange * 1.6f || Time.time >= nextContactArmTime))
-            contactArmed = true;
-
-        if (contactArmed && distance <= contactRange)
+        if (hunting && departing)
         {
-            RegisterKamikazeContact();
-            return;
+            // Continue through the target before turning back for another pass.
+            direction = departureDirection;
         }
-
-        UpdateErraticDecision();
-
-        Vector2 desiredDirection;
-        if (distance <= detectionRange)
+        else if (hunting)
         {
-            // O bote é direto, mas o ponto de aproximação muda a cada decisão,
-            // como o enxame errático do protótipo GameMaker.
-            Vector2 aimPoint = (Vector2)playerTarget.transform.position + erraticOffset * contactRange * 0.8f;
-            desiredDirection = (aimPoint - position).normalized;
+            // Each worker aims at its own point near the target, as in GameMaker.
+            direction = (toTarget + approachOffset * range * 0.35f).normalized;
         }
         else if (stimulus != null)
         {
-            Vector2 toNest = (Vector2)stimulus.position - position;
-            if (toNest.magnitude > patrolRadius)
-                desiredDirection = toNest.normalized;
-            else
-                desiredDirection = new Vector2(-toNest.y, toNest.x).normalized;
+            // The reference uses a moving point around the spawner while roaming.
+            float angle = patrolPhase + Time.time * 0.8f;
+            Vector2 orbitPoint = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * patrolRadius;
+            direction = (position.DeltaTo(new PrecisePosition2D(stimulus.position)) + orbitPoint).normalized;
         }
         else
         {
-            desiredDirection = erraticOffset.normalized;
+            direction = approachOffset;
         }
 
-        Vector2 wander = erraticOffset * jitterStrength * 0.24f;
-        MoveWithMomentum((desiredDirection + wander).normalized, Time.deltaTime);
-        if (velocity.sqrMagnitude > 0.01f)
+        if (Time.time >= nextSpasmTime)
+        {
+            // Discrete changes in heading and speed produce individual, uneven paths.
+            float turn = Random.Range(-60f, 60f) * Mathf.Clamp01(jitterStrength * 2f);
+            velocity = (Vector2)(Quaternion.Euler(0f, 0f, turn) * velocity);
+            velocity += velocity.sqrMagnitude > 0.0001f
+                ? velocity.normalized * maxSpeed * Random.Range(0.05f, 0.11f)
+                : direction * maxSpeed * 0.05f;
+            nextSpasmTime = Time.time + Random.Range(0.5f, 1.5f);
+        }
+
+        // Guide the velocity toward the moving aim point. Stronger steering near
+        // the target allows a pass instead of an endless orbit outside contact.
+        float proximity = hunting && !departing
+            ? 1f - Mathf.Clamp01(distance / Mathf.Max(range * 4f, maxSpeed))
+            : 0f;
+        float acceleration = maxSpeed * (1.2f + 4f * proximity) *
+            Mathf.Max(0.01f, attractionStrength) * chaosResistance;
+        Vector2 desiredVelocity = direction * maxSpeed * 0.75f;
+        velocity = Vector2.MoveTowards(velocity, desiredVelocity, acceleration * deltaTime);
+        ApplySampledSeparation();
+        velocity = Vector2.ClampMagnitude(velocity, maxSpeed);
+        PrecisePosition2D previousPosition = position;
+        position.Move(velocity, deltaTime);
+        position.ApplyTo(transform);
+
+        if (velocity.sqrMagnitude > 0.0001f)
         {
             if (spriteFacesRight) transform.right = velocity.normalized;
             else transform.up = velocity.normalized;
         }
+
+        if (hunting && !departing)
+        {
+            // Check the swept relative segment so a fast unit cannot skip contact.
+            Vector2 end = targetPosition.DeltaTo(position);
+            Vector2 start = (hasPreviousTarget ? previousTarget : targetPosition).DeltaTo(previousPosition);
+            Vector2 segment = end - start;
+            float t = segment.sqrMagnitude > 0.000001f
+                ? Mathf.Clamp01(-Vector2.Dot(start, segment) / segment.sqrMagnitude) : 0f;
+            if ((start + segment * t).sqrMagnitude <= range * range)
+            {
+                departing = true;
+                departureDirection = velocity.sqrMagnitude > 0.0001f ? velocity.normalized : -toTarget.normalized;
+                departureUntil = Time.time + Mathf.Max(1f, range * 6f / Mathf.Max(0.1f, maxSpeed));
+                if (kamikazeMode)
+                {
+                    contactsMade++;
+                    playerTarget.ReceiveEnemyContactDamage(contactDamage);
+                    if (contactsMade >= contactsToDestroy)
+                    {
+                        Destroy(gameObject);
+                        return;
+                    }
+                }
+                else if (combatTarget != null && Time.time >= nextAttackTime)
+                {
+                    combatTarget.TakeDamage(attackDamage);
+                    nextAttackTime = Time.time + Mathf.Max(0.1f, attackInterval);
+                }
+            }
+        }
+
+        previousTarget = targetPosition;
+        hasPreviousTarget = hunting;
     }
 
-    void RegisterKamikazeContact()
+    void ApplySampledSeparation()
     {
-        contactArmed = false;
-        contactsMade++;
-        playerTarget.ReceiveEnemyContactDamage(contactDamage);
+        if (Time.time < nextSeparationTime) return;
+        nextSeparationTime = Time.time + 10f / 60f;
+        int count = ActiveUnits.Count;
+        if (count < 2) return;
 
-        if (contactsMade >= contactsToDestroy)
+        // Sample one worker periodically, following the GameMaker swarm rule.
+        // The registry keeps this check independent of the total swarm size.
+        EnemyUnit other = ActiveUnits[Random.Range(0, count)];
+        if (other == null || other == this) return;
+        Vector2 away = other.position.DeltaTo(position);
+        float worldUnitsPerReferencePixel = maxSpeed / 600f;
+        float separationRadius = Mathf.Min(80f + count * 0.1f, 600f) * worldUnitsPerReferencePixel;
+        if (away.sqrMagnitude < 0.000001f || away.sqrMagnitude >= separationRadius * separationRadius) return;
+
+        float angle = Random.Range(-45f, 45f) * Mathf.Deg2Rad;
+        Vector2 rotated = new Vector2(
+            away.x * Mathf.Cos(angle) - away.y * Mathf.Sin(angle),
+            away.x * Mathf.Sin(angle) + away.y * Mathf.Cos(angle)).normalized;
+        float impulse = (0.9f + count * 0.0005f) * chaosResistance * maxSpeed / 10f;
+        velocity += rotated * impulse;
+    }
+
+    void LateUpdate()
+    {
+        if (!visualLodEnabled || visualRenderer == null || visualCamera == null) return;
+        if (Time.unscaledTime < nextVisualRefresh) return;
+        nextVisualRefresh = Time.unscaledTime + 0.12f;
+
+        float projectedPixels = baseVisualDiameter * closeRangeSprite.bounds.size.x * visualCamera.pixelHeight /
+            (2f * Mathf.Max(0.01f, visualCamera.orthographicSize));
+        bool detailed = projectedPixels >= detailedSpriteMinPixels;
+        visualRenderer.enabled = true;
+        visualRenderer.sprite = detailed ? closeRangeSprite : distantSprite;
+        if (detailed)
         {
-            Destroy(gameObject);
+            visualRenderer.transform.localScale = Vector3.one * baseVisualDiameter;
+            visualRenderer.color = closeRangeColor;
             return;
         }
 
-        nextContactArmTime = Time.time + 0.82f;
-    }
-
-    void UpdateErraticDecision()
-    {
-        if (Time.time < nextDecisionTime) return;
-
-        if (erraticOffset.sqrMagnitude < 0.001f)
-            erraticOffset = Random.insideUnitCircle.normalized;
-        float angle = Random.Range(-60f, 60f);
-        erraticOffset = (Quaternion.Euler(0f, 0f, angle) * erraticOffset).normalized;
-        nextDecisionTime = Time.time + Random.Range(0.5f, 1.5f);
-    }
-
-    bool UpdateAttackTarget()
-    {
-        if (attackTarget == null) return false;
-
-        Vector2 toTarget = (Vector2)attackTarget.position - (Vector2)transform.position;
-        float distance = toTarget.magnitude;
-
-        if (distance <= attackRange)
-        {
-            velocity = Vector2.zero;
-            if (combatTarget != null && Time.time >= nextAttackTime)
-            {
-                combatTarget.TakeDamage(attackDamage);
-                nextAttackTime = Time.time + Mathf.Max(0.1f, attackInterval);
-            }
-            return true;
-        }
-
-        MoveWithMomentum(toTarget.normalized, Time.deltaTime);
-        return true;
-    }
-
-    void MoveWithMomentum(Vector2 desiredDirection, float deltaTime)
-    {
-        if (desiredDirection.sqrMagnitude < 0.001f || deltaTime <= 0f) return;
-
-        // GameMaker's worker adds a small acceleration each Step and loses 2% speed to drag.
-        float acceleration = Mathf.Max(0.01f, maxSpeed * 1.2f) * chaosResistance;
-        velocity += desiredDirection.normalized * acceleration * deltaTime;
-        velocity *= Mathf.Pow(0.98f, deltaTime * 60f);
-        velocity = Vector2.ClampMagnitude(velocity, maxSpeed);
-        transform.position += (Vector3)(velocity * deltaTime);
+        float worldUnitsPerPixel = 2f * visualCamera.orthographicSize / Mathf.Max(1, visualCamera.pixelHeight);
+        float dotSpriteDiameter = Mathf.Max(0.001f, distantSprite.bounds.size.x);
+        visualRenderer.transform.localScale = Vector3.one * (dotDiameterPixels * worldUnitsPerPixel / dotSpriteDiameter);
+        visualRenderer.color = distantColor;
     }
 }

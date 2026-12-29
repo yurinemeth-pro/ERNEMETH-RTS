@@ -13,8 +13,7 @@ public class PlayerShipController : MonoBehaviour
     public float currentHealth;
 
     private SpriteRenderer shipRenderer;
-    private TrailRenderer propulsionTrail;
-    private Material propulsionMaterial;
+    private PrecisePosition2D position;
     private float forwardSpeed;
     private float arenaHeight;
     private float shipDiameter;
@@ -22,8 +21,6 @@ public class PlayerShipController : MonoBehaviour
     private float maxSpeed;
     private float brakeDeceleration;
     private float turnDegreesPerSecond;
-    private float boostUntil;
-    private float nextBoostTime;
     private float nextDamageTime;
     private Color shipColor = Color.white;
     private float bankAmount;
@@ -34,6 +31,7 @@ public class PlayerShipController : MonoBehaviour
     public float HealthRatio => maxHealth <= 0f ? 0f : currentHealth / maxHealth;
     public float CollisionRadius => shipDiameter * 0.32f;
     public bool HasTakenDamage { get; private set; }
+    public PrecisePosition2D Position => position;
 
     public void Initialize(float localArenaHeight, float diameterArenaFraction = 0.018f)
     {
@@ -47,6 +45,7 @@ public class PlayerShipController : MonoBehaviour
         brakeDeceleration = acceleration * 1.1f;
         turnDegreesPerSecond = GameMakerTurnDegreesPerFrame * GameMakerReferenceFramesPerSecond;
         currentHealth = Mathf.Max(0f, maxHealth);
+        position = new PrecisePosition2D(transform.position);
 
         shipRenderer = GetComponentInChildren<SpriteRenderer>();
         if (shipRenderer != null)
@@ -64,46 +63,12 @@ public class PlayerShipController : MonoBehaviour
         }
         transform.localScale = Vector3.one * shipDiameter;
 
-        GameObject trailObject = new GameObject("PlayerPropulsionTrail");
-        trailObject.transform.SetParent(transform.parent, true);
-        trailObject.transform.position = transform.position;
-        propulsionTrail = trailObject.AddComponent<TrailRenderer>();
-        propulsionTrail.time = 0.72f;
-        propulsionTrail.minVertexDistance = shipDiameter * 0.04f;
-        propulsionTrail.widthMultiplier = arenaHeight * 0.0011f;
-        propulsionTrail.widthCurve = new AnimationCurve(
-            new Keyframe(0f, 0.56f),
-            new Keyframe(0.2f, 0.34f),
-            new Keyframe(1f, 0f));
-
-        Gradient tailGradient = new Gradient();
-        tailGradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(new Color(0.85f, 0.95f, 1f), 0f),
-                new GradientColorKey(Color.white, 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0.55f, 0f),
-                new GradientAlphaKey(0.26f, 0.45f),
-                new GradientAlphaKey(0f, 1f)
-            });
-        propulsionTrail.colorGradient = tailGradient;
-        propulsionMaterial = new Material(Shader.Find("Sprites/Default"));
-        propulsionTrail.material = propulsionMaterial;
-        propulsionTrail.sortingOrder = 39;
-        propulsionTrail.emitting = false;
     }
 
     public void SetControlsEnabled(bool enabled)
     {
         controlsEnabled = enabled;
-        if (!enabled)
-        {
-            forwardSpeed = 0f;
-            if (propulsionTrail != null) propulsionTrail.emitting = false;
-        }
+        if (!enabled) forwardSpeed = 0f;
     }
 
     public void SetDamageEnabled(bool enabled)
@@ -113,14 +78,9 @@ public class PlayerShipController : MonoBehaviour
 
     void Update()
     {
-        if (!IsOperational || !controlsEnabled)
-        {
-            if (propulsionTrail != null) propulsionTrail.emitting = false;
-            return;
-        }
+        if (!IsOperational || !controlsEnabled) return;
 
         UpdateManualFlight(Time.deltaTime);
-        UpdatePropulsionTrail();
 
         if (shipRenderer != null)
             shipRenderer.color = Color.Lerp(shipRenderer.color, shipColor, Time.deltaTime * 5f);
@@ -135,23 +95,15 @@ public class PlayerShipController : MonoBehaviour
 
         bool thrust = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
         bool brake = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
-        if (Input.GetKeyDown(KeyCode.Space) && Time.time >= nextBoostTime)
-        {
-            boostUntil = Time.time + 0.55f;
-            nextBoostTime = Time.time + 3.8f;
-            forwardSpeed = Mathf.Min(maxSpeed * 1.15f, forwardSpeed + maxSpeed * 0.18f);
-        }
-
-        float speedLimit = maxSpeed * (Time.time < boostUntil ? 1.15f : 1f);
-        if (thrust)
-            forwardSpeed = Mathf.MoveTowards(forwardSpeed, speedLimit, acceleration * deltaTime);
+        if (brake)
+            forwardSpeed = Mathf.MoveTowards(forwardSpeed, 0f, brakeDeceleration * deltaTime);
+        else if (thrust)
+            forwardSpeed = Mathf.MoveTowards(forwardSpeed, maxSpeed, acceleration * deltaTime);
         else
             forwardSpeed = Mathf.MoveTowards(forwardSpeed, 0f, acceleration * deltaTime);
 
-        if (brake)
-            forwardSpeed = Mathf.MoveTowards(forwardSpeed, 0f, brakeDeceleration * deltaTime);
-
-        transform.position += transform.up * (forwardSpeed * deltaTime);
+        position.Move((Vector2)transform.up * forwardSpeed, deltaTime);
+        position.ApplyTo(transform);
         UpdateBankAnimation(turnInput, deltaTime);
     }
 
@@ -175,14 +127,6 @@ public class PlayerShipController : MonoBehaviour
         shipRenderer.sprite = sharedBankFrames[spriteIndex];
     }
 
-    void UpdatePropulsionTrail()
-    {
-        if (propulsionTrail == null) return;
-
-        propulsionTrail.transform.position = transform.position;
-        propulsionTrail.emitting = forwardSpeed > maxSpeed * 0.08f;
-    }
-
     public void ReceiveEnemyContactDamage(float amount)
     {
         if (!damageEnabled || !IsOperational || Time.time < nextDamageTime) return;
@@ -194,9 +138,4 @@ public class PlayerShipController : MonoBehaviour
             shipRenderer.color = new Color(1f, 0.52f, 0.44f, 1f);
     }
 
-    void OnDestroy()
-    {
-        if (propulsionMaterial != null) Destroy(propulsionMaterial);
-        if (propulsionTrail != null) Destroy(propulsionTrail.gameObject);
-    }
 }

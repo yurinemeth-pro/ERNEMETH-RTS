@@ -152,6 +152,7 @@ public class VoyagerRecoveryObjective : MonoBehaviour
         Vector3 launchPosition = player.transform.position + player.transform.up * player.CollisionRadius * 1.5f;
         launchPosition.z = player.transform.position.z - 0.1f;
         GameObject capsule = new GameObject("VoyagerRecoveryCapsule");
+        capsule.layer = unitRoot.gameObject.layer;
         capsule.transform.SetParent(unitRoot, true);
         capsule.transform.position = launchPosition;
         capsule.transform.localScale = Vector3.one * arenaHeight * 0.009f;
@@ -162,6 +163,7 @@ public class VoyagerRecoveryObjective : MonoBehaviour
         renderer.sortingOrder = 45;
 
         GameObject trailObject = new GameObject("CapsuleCometTail");
+        trailObject.layer = unitRoot.gameObject.layer;
         trailObject.transform.SetParent(unitRoot, true);
         trailObject.transform.position = launchPosition;
         TrailRenderer trail = trailObject.AddComponent<TrailRenderer>();
@@ -218,6 +220,8 @@ public class VoyagerRecoveryObjective : MonoBehaviour
     void CreateCaptureRing(CaptureZone zone, int index)
     {
         GameObject ringObject = new GameObject("VoyagerCaptureZone_" + (index + 1).ToString("00"));
+        ringObject.layer = unitRoot.gameObject.layer;
+        ringObject.transform.SetParent(unitRoot, true);
         zone.ring = ringObject.AddComponent<LineRenderer>();
         zone.ring.useWorldSpace = true;
         zone.ring.loop = true;

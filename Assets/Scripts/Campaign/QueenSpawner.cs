@@ -19,7 +19,7 @@ public class QueenSpawner : MonoBehaviour
     private float arenaHeight;
     private float workerCollisionDiameterArenaFraction = 0.008f;
     private float workerVisualScaleMultiplier = 2f;
-    private float workerMaxSpeedArenaHeightsPerSecond = 0.18f;
+    private float workerMaxSpeedArenaHeightsPerSecond = 0.36f;
     private float workerDetailedSpriteMinPixels = 18f;
     private float workerDotDiameterPixels = 4f;
     private bool producing;
@@ -40,7 +40,7 @@ public class QueenSpawner : MonoBehaviour
     public void Configure(Transform unitParent, PlayerShipController target, Transform nest,
         Sprite detailedEnemySprite, Sprite smallDotSprite, Camera tacticalCamera,
         float localArenaHeight, float collisionDiameterFraction = 0.008f,
-        float visualScaleMultiplier = 2f, float speedArenaHeightsPerSecond = 0.18f,
+        float visualScaleMultiplier = 2f, float speedArenaHeightsPerSecond = 0.36f,
         float detailedSpriteMinPixels = 18f, float dotDiameterPixels = 4f)
     {
         unitRoot = unitParent;
@@ -100,6 +100,7 @@ public class QueenSpawner : MonoBehaviour
         spawnPosition.z = player.transform.position.z;
 
         GameObject enemyObject = new GameObject("QueenBrood_" + (activeUnits.Count + 1).ToString("00"));
+        enemyObject.layer = unitRoot.gameObject.layer;
         enemyObject.transform.SetParent(unitRoot, true);
         enemyObject.transform.position = spawnPosition;
         enemyObject.transform.localScale = Vector3.one * visualDiameter;

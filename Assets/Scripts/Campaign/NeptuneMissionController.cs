@@ -4,6 +4,9 @@ using UnityEngine;
 
 public class NeptuneMissionController : MonoBehaviour
 {
+    // Reserved as Tactical Space in TagManager.
+    public const int TacticalLayer = 8;
+
     private PlayerShipController player;
     private QueenSpawner queenSpawner;
     private VoyagerRecoveryObjective recoveryObjective;
@@ -36,6 +39,12 @@ public class NeptuneMissionController : MonoBehaviour
     private bool hostileContactReported;
     private float hostileContactUntil;
     private bool clockWasPaused;
+    private int mapCameraMask;
+    private Vector3 mapAnchor;
+    private StarfieldLayer[] starfields;
+    private int[] starfieldLayers;
+    private bool tacticalViewActive;
+    private readonly List<Behaviour> suspendedMapUpdates = new List<Behaviour>();
     private int selectedQuadrant;
     private float arenaHeight;
     private float tacticalCameraSize;
@@ -54,6 +63,13 @@ public class NeptuneMissionController : MonoBehaviour
         missionTuning = tuning ?? new StoryIntroController.MissionTuning();
         cameraZoom = zoom;
         sceneCamera = Camera.main;
+        mapAnchor = quadrantCenter;
+        mapAnchor.z = -0.35f;
+        if (sceneCamera != null)
+        {
+            mapCameraMask = sceneCamera.cullingMask;
+            sceneCamera.cullingMask = mapCameraMask & ~(1 << TacticalLayer);
+        }
         gameClock = FindObjectOfType<GameClock>();
         if (gameClock != null)
         {
@@ -63,21 +79,23 @@ public class NeptuneMissionController : MonoBehaviour
 
         selectedQuadrant = quadrant;
         unitsRoot = new GameObject("NeptuneSectorEncounter");
+        unitsRoot.layer = TacticalLayer;
 
         float planetDiameter = Mathf.Max(1f, body.transform.localScale.x);
         float cameraViewSize = Mathf.Max(80f, planetDiameter * 0.04f);
         tacticalCameraSize = cameraViewSize;
         arenaHeight = cameraViewSize * 2f;
 
-        Vector3 playerPosition = quadrantCenter;
-        playerPosition.z = -0.35f;
-        Vector2 earthDirection = ((Vector2)Vector3.zero - (Vector2)playerPosition).normalized;
+        // The tactical encounter has its own local origin. The map position is
+        // retained only for the transition and the direction toward Earth.
+        Vector3 playerPosition = new Vector3(0f, 0f, -0.35f);
+        Vector2 earthDirection = (-(Vector2)mapAnchor).normalized;
         OrbitalBody[] bodies = FindObjectsOfType<OrbitalBody>();
         foreach (OrbitalBody candidate in bodies)
         {
             if (!string.Equals(candidate.gameObject.name, "Earth", System.StringComparison.OrdinalIgnoreCase))
                 continue;
-            earthDirection = ((Vector2)candidate.transform.position - (Vector2)playerPosition).normalized;
+            earthDirection = ((Vector2)candidate.transform.position - (Vector2)mapAnchor).normalized;
             break;
         }
         if (earthDirection.sqrMagnitude < 0.001f) earthDirection = Vector2.left;
@@ -102,10 +120,11 @@ public class NeptuneMissionController : MonoBehaviour
         debrisClusters = CreateVoyagerWreck(debrisFieldPosition, debrisPositions, arenaHeight);
         CreateQueen(queenPosition, playerPosition, arenaHeight);
         CreateRecoveryObjective(earthDirection);
+        SetLayerRecursively(unitsRoot.transform, TacticalLayer);
 
         if (cameraZoom != null)
         {
-            cameraZoom.TransitionToWorldPoint(playerPosition, cameraViewSize, 6.5f, BeginEncounter);
+            cameraZoom.TransitionToWorldPoint(mapAnchor, cameraViewSize, 6.5f, BeginEncounter);
         }
         else
         {
@@ -116,10 +135,54 @@ public class NeptuneMissionController : MonoBehaviour
     void BeginEncounter()
     {
         if (player == null) return;
-        if (cameraZoom != null) cameraZoom.SetFollowTarget(player.transform);
+        // Switch the camera and all tactical objects to the local coordinate
+        // space together after the map transition has finished.
+        starfields = FindObjectsByType<StarfieldLayer>();
+        starfieldLayers = new int[starfields.Length];
+        for (int i = 0; i < starfields.Length; i++)
+        {
+            starfieldLayers[i] = starfields[i].gameObject.layer;
+            starfields[i].gameObject.layer = TacticalLayer;
+        }
+        if (sceneCamera != null) sceneCamera.cullingMask = 1 << TacticalLayer;
+        SuspendMapUpdates<OrbitalBody>();
+        SuspendMapUpdates<SunRays>();
+        SuspendMapUpdates<StarGlow>();
+        tacticalViewActive = true;
+        if (cameraZoom != null)
+        {
+            cameraZoom.SetTacticalView(true);
+            cameraZoom.SetCinematicView(player.transform.position, tacticalCameraSize);
+            cameraZoom.SetFollowTarget(player.transform);
+        }
+        else if (sceneCamera != null)
+        {
+            Vector3 p = player.transform.position;
+            sceneCamera.transform.position = new Vector3(p.x, p.y, sceneCamera.transform.position.z);
+            sceneCamera.orthographicSize = tacticalCameraSize;
+        }
         player.SetControlsEnabled(true);
         if (recoveryObjective != null) recoveryObjective.SetInteractionsEnabled(false);
         encounterLive = true;
+    }
+
+    static void SetLayerRecursively(Transform root, int layer)
+    {
+        root.gameObject.layer = layer;
+        for (int i = 0; i < root.childCount; i++)
+            SetLayerRecursively(root.GetChild(i), layer);
+    }
+
+    void SuspendMapUpdates<T>() where T : Behaviour
+    {
+        // The paused map is outside the tactical camera. Avoid rebuilding
+        // orbital lines and solar meshes while playing the encounter.
+        foreach (T component in FindObjectsByType<T>())
+        {
+            if (!component.enabled) continue;
+            suspendedMapUpdates.Add(component);
+            component.enabled = false;
+        }
     }
 
     void Update()
@@ -514,7 +577,7 @@ public class NeptuneMissionController : MonoBehaviour
             Screen.height - panelHeight - 22f, panelWidth, panelHeight);
         GameUITheme.DrawPanel(panel);
         GUI.Label(new Rect(panel.x + 10f, panel.y + 6f, panel.width - 20f, 18f),
-            "MOVIMENTO  //  WASD", GameUITheme.MutedStyle);
+            "MOVIMENTO  //  SETAS", GameUITheme.MutedStyle);
 
         float topY = panel.y + 28f;
         float leftX = panel.x + (panel.width - keySize) * 0.5f;
@@ -560,9 +623,9 @@ public class NeptuneMissionController : MonoBehaviour
     string BuildControlText()
     {
         if (recoveryObjective == null || !recoveryObjective.MainDataRecovered)
-            return "W/↑ impulso   A/D giro   S/↓ freio leve   ESPAÇO arrancada breve\nPermaneça em uma das zonas marcadas para baixar os dados.";
+            return "↑ acelerar   ←/→ girar   ↓ frear\nPermaneça em uma das zonas marcadas para baixar os dados.";
         if (!recoveryObjective.CapsuleReady)
-            return "W/↑ impulso   A/D giro   S/↓ freio leve   ESPAÇO arrancada breve\nMantenha-se em uma zona até a cápsula ficar pronta.";
+            return "↑ acelerar   ←/→ girar   ↓ frear\nMantenha-se em uma zona até a cápsula ficar pronta.";
         if (recoveryObjective.EscapeComplete)
             return "A cápsula segue na direção da Terra. O enxame permanece ativo em Netuno.";
         if (!recoveryObjective.CapsuleLaunched)
@@ -575,7 +638,23 @@ public class NeptuneMissionController : MonoBehaviour
     void OnDestroy()
     {
         if (cameraZoom != null) cameraZoom.SetFollowTarget(null);
-        if (gameClock != null) gameClock.SetPaused(clockWasPaused);
+        if (tacticalViewActive)
+        {
+            foreach (Behaviour component in suspendedMapUpdates)
+                if (component != null) component.enabled = true;
+            if (cameraZoom != null)
+            {
+                cameraZoom.SetTacticalView(false);
+                cameraZoom.SetCinematicView(mapAnchor, tacticalCameraSize);
+            }
+            if (starfields != null)
+            {
+                for (int i = 0; i < starfields.Length; i++)
+                    if (starfields[i] != null) starfields[i].gameObject.layer = starfieldLayers[i];
+            }
+        }
+        if (missionStarted && sceneCamera != null) sceneCamera.cullingMask = mapCameraMask;
+        if (missionStarted && gameClock != null) gameClock.SetPaused(clockWasPaused);
         if (unitsRoot != null) Destroy(unitsRoot);
         DestroySpriteAndTexture(playerSprite, playerTexture);
         DestroySpriteAndTexture(enemyDetailSprite, null);
