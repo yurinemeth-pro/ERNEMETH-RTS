@@ -51,3 +51,7 @@ Use deep space `#06090E` and slate `#0B121C` for backgrounds, ice `#E2E8F0` for 
 The main menu loads the supplied background, orbital, telemetry and title layers from `Assets/Resources/CommandConsole`. Button states use the supplied lettering by default. Disable `Use Artwork Labels` on `MainMenuController` to use editable TextMesh Pro labels with the unlabeled artwork. “Declarar Guerra” opens a panel explaining the current skirmish status and offering access to Free Mode. The development scenarios remain available from the footer. Almanac, manual, credits and display settings open local panels. Settings toggle fullscreen and reduced motion. The orbital sweep rotates once every 26 seconds and the contact markers pulse gently. Reduced motion stops both effects. Telemetry remains illustrative, with no live simulation data. The composite orbital image serves as a fallback if individual layers are missing.
 
 The shared `GameUITheme` now supplies the cyan/slate palette to prototype HUD and mission panels. Existing world art and mission behavior remain independent. Further HUD layouts, typography and motion require individual review. The Lucide license is preserved alongside the imported menu assets.
+
+## Simplified Neptune briefing
+
+The current menu follows the owner's simplified reference and the palette in the visual direction document. See [Neptune menu](Design/menu/MENU.md) for the current composition, palette and scene controls. This supersedes the earlier animated console for the home screen.

@@ -5,17 +5,17 @@ using UnityEngine;
 /// </summary>
 public static class GameUITheme
 {
-    public static readonly Color Space = new Color32(6, 9, 14, 255);
-    public static readonly Color Panel = new Color32(11, 18, 28, 255);
+    public static readonly Color Space = new Color32(8, 17, 28, 255);
+    public static readonly Color Panel = new Color32(14, 26, 40, 255);
     public static readonly Color Ink = new Color32(4, 23, 39, 255);
-    public static readonly Color Background = new Color32(11, 18, 28, 242);
-    public static readonly Color Foreground = new Color32(226, 232, 240, 255);
-    public static readonly Color Accent = new Color32(105, 219, 255, 255);
-    public static readonly Color Muted = new Color32(135, 164, 187, 255);
-    public static readonly Color Dim = new Color32(68, 102, 128, 255);
-    public static readonly Color Blue = new Color32(56, 189, 248, 255);
-    public static readonly Color Warning = new Color32(249, 115, 22, 255);
-    public static readonly Color Critical = new Color32(239, 68, 68, 255);
+    public static readonly Color Background = new Color32(14, 26, 40, 242);
+    public static readonly Color Foreground = new Color32(216, 222, 230, 255);
+    public static readonly Color Accent = new Color32(169, 194, 214, 255);
+    public static readonly Color Muted = new Color32(125, 138, 154, 255);
+    public static readonly Color Dim = new Color32(42, 58, 77, 255);
+    public static readonly Color Blue = new Color32(126, 156, 181, 255);
+    public static readonly Color Warning = new Color32(184, 115, 63, 255);
+    public static readonly Color Critical = new Color32(200, 37, 44, 255);
 
     private static GUIStyle headingStyle;
     private static GUIStyle bodyStyle;

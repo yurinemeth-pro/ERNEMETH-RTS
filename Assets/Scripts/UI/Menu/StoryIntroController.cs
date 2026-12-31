@@ -298,6 +298,9 @@ public class StoryIntroController : MonoBehaviour
             cameraZoom.ShowSystemOverview(Vector3.zero, systemOverviewSize);
     }
 
+    // The orthographic map keeps the same XY route at every display depth.
+    private float VoyagerDisplayDepth => sceneCamera.transform.position.z + sceneCamera.nearClipPlane + 0.1f;
+
     void CreateVoyagerRoute(OrbitalBody[] routeBodies)
     {
         voyagerRouteSegments = BuildVoyagerTrajectorySegments(routeBodies);
@@ -306,7 +309,7 @@ public class StoryIntroController : MonoBehaviour
             voyagerRouteSegments[0] != null && voyagerRouteSegments[0].Length > 0
             ? voyagerRouteSegments[0][0]
             : routeBodies[0].transform.position;
-        startPoint.z = -0.5f;
+        startPoint.z = VoyagerDisplayDepth;
         voyagerMarker.transform.position = startPoint;
         markerSprite = CreateMarkerSprite();
         voyagerMarker.sprite = markerSprite;
@@ -385,7 +388,7 @@ public class StoryIntroController : MonoBehaviour
             int segmentIndex = GetVoyageSegment(voyageTimelineProgress);
             float segmentProgress = GetVoyageSegmentProgress(voyageTimelineProgress, segmentIndex);
             Vector3 markerPosition = EvaluateTrajectory(voyagerRouteSegments[segmentIndex], segmentProgress);
-            markerPosition.z = -0.5f;
+            markerPosition.z = VoyagerDisplayDepth;
             voyagerMarker.transform.position = markerPosition;
             if (voyagerTrailObject != null) voyagerTrailObject.transform.position = markerPosition;
             UpdateVoyagerTrailWidth();
@@ -399,7 +402,7 @@ public class StoryIntroController : MonoBehaviour
         SetBodiesForDate(arrivalDate);
         Vector3 finalPosition = voyagerRouteSegments[voyagerRouteSegments.Length - 1][
             voyagerRouteSegments[voyagerRouteSegments.Length - 1].Length - 1];
-        finalPosition.z = -0.5f;
+        finalPosition.z = VoyagerDisplayDepth;
         voyagerMarker.transform.position = finalPosition;
         voyagerMarker.enabled = false;
         if (voyagerTrailObject != null) voyagerTrailObject.transform.position = finalPosition;
