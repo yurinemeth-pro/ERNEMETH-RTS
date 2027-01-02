@@ -53,9 +53,9 @@ public static class GameUITheme
     public static void DrawPanel(Rect rect)
     {
         Color previousColor = GUI.color;
-        GUI.color = Background;
+        GUI.color = previousColor * Background;
         GUI.DrawTexture(rect, Texture2D.whiteTexture);
-        GUI.color = Accent;
+        GUI.color = previousColor * Accent;
         GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 2f), Texture2D.whiteTexture);
         GUI.color = previousColor;
     }
@@ -81,9 +81,9 @@ public static class GameUITheme
     public static void DrawProgressBar(Rect rect, float ratio, Color fillColor)
     {
         Color previousColor = GUI.color;
-        GUI.color = Dim;
+        GUI.color = previousColor * Dim;
         GUI.DrawTexture(rect, Texture2D.whiteTexture);
-        GUI.color = fillColor;
+        GUI.color = previousColor * fillColor;
         GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width * Mathf.Clamp01(ratio), rect.height), Texture2D.whiteTexture);
         GUI.color = previousColor;
     }

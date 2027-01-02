@@ -6,6 +6,8 @@ This guide began as a working direction based on the supplied GameMaker first-ph
 
 ## Game art
 
+The Solar System and tactical view share a deep blue-black base (#08111C), faint distant stars, a low-contrast cool nebula and brighter nearby stars. Keep star sizes stable on screen through zoom changes. Nearby stars move most during a pan. Preserve silhouette contrast around the interceptor and keep alert colors out of the background.
+
 - Treat the GameMaker phase-one art as the primary reference for the first playable mission. Preserve its authored, top-down space-game character and use its sprites and compositions as references when replacing Unity placeholders.
 - Keep gameplay art readable against deep space. Distinguish ships, enemies, planets, effects, and objectives by silhouette and scale before adding decorative detail.
 - Do not apply the UI's mint accent to every world object. World sprites should follow the colors already established by the GameMaker art; reserve bright UI accents for information and interaction cues.
@@ -48,10 +50,10 @@ The owner supplied `ERNEMETH_UI.zip` as the starting point for the menu and the 
 
 Use deep space `#06090E` and slate `#0B121C` for backgrounds, ice `#E2E8F0` for primary text, cyan `#38BDF8` and aqua `#00F0FF` for active information. The reference also uses `#69DBFF`, muted `#87A4BB`, and edge `#446680`. Reserve `#F97316` and `#EF4444` for warnings and critical states. Favor fine orthogonal lines, restrained grids, technical chamfers, and readable telemetry. The reference uses Orbitron ExtraBold for the title, Space Grotesk Bold for buttons and DM Mono for telemetry. These font files are not included in the Unity integration.
 
-The main menu loads the supplied background, orbital, telemetry and title layers from `Assets/Resources/CommandConsole`. Button states use the supplied lettering by default. Disable `Use Artwork Labels` on `MainMenuController` to use editable TextMesh Pro labels with the unlabeled artwork. “Declarar Guerra” opens a panel explaining the current skirmish status and offering access to Free Mode. The development scenarios remain available from the footer. Almanac, manual, credits and display settings open local panels. Settings toggle fullscreen and reduced motion. The orbital sweep rotates once every 26 seconds and the contact markers pulse gently. Reduced motion stops both effects. Telemetry remains illustrative, with no live simulation data. The composite orbital image serves as a fallback if individual layers are missing.
+The initial console artwork and Lucide license remain in Assets/Resources/CommandConsole. The interactive briefing below supersedes that layout.
 
 The shared `GameUITheme` now supplies the cyan/slate palette to prototype HUD and mission panels. Existing world art and mission behavior remain independent. Further HUD layouts, typography and motion require individual review. The Lucide license is preserved alongside the imported menu assets.
 
-## Simplified Neptune briefing
+## Interactive Neptune briefing
 
-The current menu follows the owner's simplified reference and the palette in the visual direction document. See [Neptune menu](Design/menu/MENU.md) for the current composition, palette and scene controls. This supersedes the earlier animated console for the home screen.
+The current menu follows the intermediate console brief. See [Neptune menu](Design/menu/MENU.md) for the reference, scene controls, and Play Mode capture. Use steel blue for static details, cyan for human and active indicators, orange for the unknown object, interrupted signal and war command. Reserve red for attacks outside the menu.

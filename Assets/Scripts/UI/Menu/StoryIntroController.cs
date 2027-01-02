@@ -162,6 +162,13 @@ public class StoryIntroController : MonoBehaviour
         yield return AnimateVoyager(routeBodies);
         voyageTelemetryActive = false;
 
+        // Warm the sector while the loss-of-signal card is on screen.
+        if (cameraZoom != null)
+        {
+            neptuneMission = gameObject.AddComponent<NeptuneMissionController>();
+            neptuneMission.Prepare(markedNeptune, markedQuadrant,
+                cameraZoom.GetQuadrantTargetPoint(markedNeptune, markedQuadrant), cameraZoom, missionTuning);
+        }
         signalFrame.SetActive(true);
         SetBriefing(
             "ALERTA  /  PERDA DE CONTATO",
@@ -250,12 +257,13 @@ public class StoryIntroController : MonoBehaviour
 
     void LateUpdate()
     {
-        if (markedNeptune == null || cameraZoom == null || sceneCamera == null) return;
+        if (markedNeptune == null || cameraZoom == null || sceneCamera == null || markedQuadrant < 0) return;
 
-        bool showPips = introFinished && storyMissionAvailable &&
-            cameraZoom.FocusedBody == markedNeptune && !cameraZoom.IsTransitioning;
+        float opacity = cameraZoom.ContactAlpha;
         Vector3 target = cameraZoom.GetQuadrantTargetPoint(markedNeptune, markedQuadrant);
-        Vector2 outward = ((Vector2)target - (Vector2)markedNeptune.transform.position).normalized;
+        Vector2 offset = target - markedNeptune.transform.position;
+        target = cameraZoom.ChartCenter + (Vector3)offset;
+        Vector2 outward = offset.normalized;
         Vector2 tangent = new Vector2(-outward.y, outward.x);
         float planetDiameter = markedNeptune.transform.localScale.x;
 
@@ -264,8 +272,10 @@ public class StoryIntroController : MonoBehaviour
             SpriteRenderer pip = debrisTargetPips[i];
             if (pip == null) continue;
 
-            pip.enabled = showPips;
-            if (!showPips) continue;
+            int layer = cameraZoom.InLocalSpace ? NeptuneMissionController.TacticalLayer : 0;
+            if (pip.gameObject.layer != layer) pip.gameObject.layer = layer;
+            pip.enabled = opacity > 0;
+            if (!pip.enabled) continue;
 
             Vector2 tangentOffset = tangent * (DebrisPipTangentOffsets[i] * planetDiameter);
             Vector3 position = target + (Vector3)(outward * (planetDiameter * 0.012f) + tangentOffset);
@@ -278,7 +288,7 @@ public class StoryIntroController : MonoBehaviour
             float pulse = Mathf.Sin(Time.unscaledTime * 0.72f + debrisTargetPipPhases[i]);
             float visibility = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.82f, 0.9f, pulse));
             Color pipColor = new Color32(150, 226, 238, 255);
-            pipColor.a = visibility;
+            pipColor.a = opacity * Mathf.Lerp(.35f, 1f, visibility);
             pip.color = pipColor;
         }
     }
@@ -286,8 +296,7 @@ public class StoryIntroController : MonoBehaviour
     void FrameSystemOverview()
     {
         float radius = 0f;
-        OrbitalBody[] bodies = FindObjectsOfType<OrbitalBody>();
-        foreach (OrbitalBody body in bodies)
+        foreach (OrbitalBody body in orbitalBodies)
         {
             if (body.OrbitRadiusWorld > radius) radius = body.OrbitRadiusWorld;
         }
@@ -569,40 +578,9 @@ public class StoryIntroController : MonoBehaviour
 
     IEnumerator AnimateCameraToNeptune()
     {
-        if (sceneCamera == null || markedNeptune == null) yield break;
-
-        Vector3 startPosition = sceneCamera.transform.position;
-        Vector3 endPosition = new Vector3(markedNeptune.transform.position.x,
-            markedNeptune.transform.position.y, startPosition.z);
-        float startSize = sceneCamera.orthographicSize;
-        float endSize = cameraZoom != null
-            ? Mathf.Max(cameraZoom.minZoom, markedNeptune.transform.localScale.x /
-                (2f * cameraZoom.screenFillFraction))
-            : Mathf.Max(1f, markedNeptune.transform.localScale.x * 1.4f);
-        float duration = Mathf.Max(1f, cameraTravelDuration);
-        float elapsed = 0f;
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            float progress = Mathf.Clamp01(elapsed / duration);
-            Vector3 center = Vector3.Lerp(startPosition, endPosition, progress);
-            float viewSize = Mathf.Lerp(startSize, endSize, progress);
-            if (cameraZoom != null) cameraZoom.SetCinematicView(center, viewSize);
-            else
-            {
-                sceneCamera.transform.position = center;
-                sceneCamera.orthographicSize = viewSize;
-            }
-            yield return null;
-        }
-
-        if (cameraZoom != null) cameraZoom.SetCinematicView(endPosition, endSize);
-        else
-        {
-            sceneCamera.transform.position = endPosition;
-            sceneCamera.orthographicSize = endSize;
-        }
+        if (sceneCamera == null || markedNeptune == null || cameraZoom == null) yield break;
+        cameraZoom.FocusOnBody(markedNeptune, cameraTravelDuration);
+        while (cameraZoom.IsTransitioning) yield return null;
     }
 
     void CreateBriefingOverlay()
@@ -829,14 +807,7 @@ public class StoryIntroController : MonoBehaviour
             return;
         }
 
-        storyMissionAvailable = false;
-        if (cameraZoom != null) cameraZoom.ClearCampaignQuadrant();
-        foreach (SpriteRenderer pip in debrisTargetPips)
-            if (pip != null) pip.enabled = false;
-        neptuneMission = GetComponent<NeptuneMissionController>();
-        if (neptuneMission == null)
-            neptuneMission = gameObject.AddComponent<NeptuneMissionController>();
-        neptuneMission.Begin(body, quadrant, center, cameraZoom, missionTuning);
+        neptuneMission.Enter();
     }
 
     void OnGUI()
@@ -846,6 +817,9 @@ public class StoryIntroController : MonoBehaviour
 
         if (!introFinished || !storyMissionAvailable || markedQuadrant < 0) return;
 
+        if (cameraZoom == null || cameraZoom.GuideAlpha <= 0) return;
+        Color previous = GUI.color;
+        GUI.color = new Color(1,1,1,cameraZoom.GuideAlpha);
         Rect labelRect = new Rect(22f, 22f, 330f, 52f);
         GameUITheme.DrawPanel(labelRect);
         GUI.Label(new Rect(labelRect.x + 12f, labelRect.y + 5f, labelRect.width - 24f, 20f),
@@ -863,6 +837,7 @@ public class StoryIntroController : MonoBehaviour
             GUI.Label(new Rect(feedbackRect.x + 12f, feedbackRect.y + 6f, feedbackRect.width - 24f, 28f),
                 sectorFeedback, GameUITheme.MutedStyle);
         }
+        GUI.color = previous;
     }
 
     void DrawVoyagerTelemetry()

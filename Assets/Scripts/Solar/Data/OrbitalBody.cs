@@ -19,6 +19,8 @@ public class OrbitalBody : MonoBehaviour
     public float markerPixelSize = 15f;
     [Range(0f, 1f)] public float markerMaxOpacity = 0.5f;
 
+    public float MapOpacity { get; set; } = 1f;
+    private OrbitalBody parentBody;
     public float OrbitRadiusWorld { get; private set; }
     public Vector3 OrbitCenterPosition => orbitCenter != null ? orbitCenter.position : Vector3.zero;
 
@@ -37,10 +39,7 @@ public class OrbitalBody : MonoBehaviour
         float radius = orbitData.orbitalRadiusAU * settings.unitsPerAU;
         Vector3 center = Vector3.zero;
         if (orbitCenter != null)
-        {
-            OrbitalBody parentBody = orbitCenter.GetComponent<OrbitalBody>();
             center = parentBody != null ? parentBody.GetOrbitPositionAtDate(date) : orbitCenter.position;
-        }
         return center + new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
     }
 
@@ -168,6 +167,7 @@ public class OrbitalBody : MonoBehaviour
 
     void Start()
     {
+        if (orbitCenter != null) parentBody = orbitCenter.GetComponent<OrbitalBody>();
         GenerateSphere(data.sphereResolution);
         rend = GetComponent<Renderer>();
 
@@ -251,12 +251,7 @@ public class OrbitalBody : MonoBehaviour
         if (mainCam == null) return;
 
         Vector3 centerPos = orbitCenter != null ? orbitCenter.position : Vector3.zero;
-        if (orbitCenter != null)
-        {
-            OrbitalBody parentBody = orbitCenter.GetComponent<OrbitalBody>();
-            if (parentBody != null)
-                centerPos = parentBody.GetOrbitPositionAtDate(clock.CurrentDate);
-        }
+        if (parentBody != null) centerPos = parentBody.GetOrbitPositionAtDate(clock.CurrentDate);
 
         if (orbitData != null && orbitLine != null)
         {
@@ -265,7 +260,7 @@ public class OrbitalBody : MonoBehaviour
             float width = orbitLinePixelWidth * mainCam.orthographicSize * 0.0015f;
             orbitLine.startWidth = width;
             orbitLine.endWidth = width;
-            Color lineColor = new Color(1f, 1f, 1f, settings.orbitLineOpacity * orbitVisibility);
+            Color lineColor = new Color(1f, 1f, 1f, settings.orbitLineOpacity * orbitVisibility * MapOpacity);
             orbitLine.startColor = lineColor;
             orbitLine.endColor = lineColor;
             orbitLine.enabled = orbitVisibility > 0.001f;
@@ -299,13 +294,14 @@ public class OrbitalBody : MonoBehaviour
                 float diameter = transform.localScale.x;
                 float width = mainCam.orthographicSize * 0.0024f;
                 Vector3 focusCenter = transform.position;
-                focusCenter.z -= diameter * 0.56f;
-                UpdateCirclePoints(focusVignetteLine, focusCenter, diameter * 0.5f + width * 0.5f, orbitSegments);
+                focusCenter.z = mainCam.transform.position.z + mainCam.nearClipPlane + .1f;
+                UpdateCirclePoints(focusVignetteLine, focusCenter, Mathf.Max(diameter * .5f, width * 8f) + width * .5f, orbitSegments);
                 focusVignetteLine.startWidth = width;
                 focusVignetteLine.endWidth = width;
 
-                Color focusColor = data.highlightColor;
-                focusColor.a = focusVignetteAmount * 0.58f;
+                Color focusColor = Color.Lerp(data.highlightColor, Color.cyan, .55f);
+                focusColor.a = focusVignetteAmount * .75f * Mathf.SmoothStep(0, 1,
+                    Mathf.InverseLerp(.33f, .06f, diameter / (2 * mainCam.orthographicSize)));
                 focusVignetteLine.startColor = focusColor;
                 focusVignetteLine.endColor = focusColor;
             }
@@ -329,14 +325,15 @@ public class OrbitalBody : MonoBehaviour
                 float markerDiameter = mainCam != null
                     ? markerPixels * (2f * mainCam.orthographicSize / Mathf.Max(1, mainCam.pixelHeight))
                     : markerPixels * 0.01f;
-                float markerZ = mainCam != null && showDistantColor && !showHighlight
+                float markerZ = mainCam != null && showDistantColor
                     ? mainCam.transform.position.z + mainCam.nearClipPlane + 0.08f
                     : transform.position.z - transform.localScale.x * 0.56f;
                 markerRenderer.transform.position = new Vector3(transform.position.x, transform.position.y, markerZ);
                 markerRenderer.transform.localScale = Vector3.one * markerDiameter;
 
                 Color mColor = data.highlightColor;
-                mColor.a = showHighlight ? highlightAmount * markerMaxOpacity : 0.9f;
+                mColor.a = showHighlight ? highlightAmount * markerMaxOpacity :
+                    .9f * (1f - Mathf.InverseLerp(4f, 8f, projectedPlanetPixels)) * (orbitIsFocused ? 1f : MapOpacity);
                 markerMaterial.color = mColor;
             }
         }
@@ -360,6 +357,7 @@ public class OrbitalBody : MonoBehaviour
     public void SetOrbitFocused(bool state)
     {
         orbitIsFocused = state;
+        if (state) focusVignetteAmount = 1;
     }
 
     void OnDestroy()

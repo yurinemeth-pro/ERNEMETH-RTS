@@ -32,6 +32,7 @@ public class VoyagerRecoveryObjective : MonoBehaviour
     private Vector2 returnDirection;
     private float mainDataProgress;
     private float capsuleAssemblyProgress;
+    public float RingOpacity { get; set; } = 1f;
     private bool interactionsEnabled;
     private bool capsuleLaunched;
     private bool capsuleArrived;
@@ -247,7 +248,7 @@ public class VoyagerRecoveryObjective : MonoBehaviour
         Color baseColor = zone.playerInside ? GameUITheme.Accent : GameUITheme.Blue;
         float pulse = Mathf.Sin(Time.unscaledTime * 0.78f + zone.pulsePhase);
         float visibility = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.5f, 0.88f, pulse));
-        baseColor.a = (zone.playerInside ? 0.48f : 0.22f) * visibility;
+        baseColor.a = (zone.playerInside ? 0.48f : 0.22f) * visibility * RingOpacity;
         zone.ring.enabled = visibility > 0.02f;
         zone.ring.startColor = baseColor;
         zone.ring.endColor = baseColor;

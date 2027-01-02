@@ -14,6 +14,12 @@ public class MainMenuController : MonoBehaviour
     public string enemyStressTestSceneName = "SampleScene";
 
     [SerializeField] private RectTransform composition;
+    [SerializeField] private Button[] commands;
+    [SerializeField] private TextMeshProUGUI keyboardHint;
+    [SerializeField] private TextMeshProUGUI title, subtitle;
+    [SerializeField] private MenuPalette palette = new MenuPalette();
+    [SerializeField] private MenuConsole console = new MenuConsole();
+    private GameObject selected;
     private CanvasGroup menuGroup;
     private GameObject dialog;
     private GameObject returnFocus;
@@ -21,12 +27,24 @@ public class MainMenuController : MonoBehaviour
     void Awake()
     {
         menuGroup = composition.gameObject.AddComponent<CanvasGroup>();
-        LinkVertical(new List<Selectable>(composition.GetComponentsInChildren<Button>()));
+        LinkVertical(new List<Selectable>(commands));
+        for (int i=0; i<commands.Length; i++)
+            commands[i].gameObject.AddComponent<CommandMenuButton>().Bind(commands[i],palette,i==1);
+        selected = commands[0].gameObject;
+        title.color = palette.neutral;
+        subtitle.color = palette.active;
+        console.Build(composition, palette, keyboardHint);
+        GetComponent<MenuRadar>().Build(composition, palette);
     }
 
     void Update()
     {
         if (dialog != null && Input.GetKeyDown(KeyCode.Escape)) CloseDialog();
+        console.Pulse(Time.unscaledTime);
+        if (dialog != null || !EventSystem.current) return;
+        var current = EventSystem.current.currentSelectedGameObject;
+        if (!current) EventSystem.current.SetSelectedGameObject(selected);
+        else if (current != selected && current.TryGetComponent<CommandMenuButton>(out _)) selected = current;
     }
 
     public void InspectContact() => OpenInfo("OBJETO NÃO IDENTIFICADO", "Origem e intenção desconhecidas.");
@@ -35,7 +53,7 @@ public class MainMenuController : MonoBehaviour
     public void OpenAlmanac() => OpenInfo("ALMANAQUE", "NETUNO\n\nO último sinal da Voyager 2 veio das proximidades de Netuno.");
     public void OpenManual() => OpenInfo("MANUAL", "Use as setas e Enter para navegar. Selecione um marcador para inspecioná-lo. Esc fecha o painel.\n\nNo prólogo, Espaço ou Enter avança a transmissão.");
     public void OpenCredits() => OpenInfo("CRÉDITOS", "ERNEMETH\no jogo do comandante");
-    static RectTransform Place(string name, Transform parent, float x, float y, float width, float height, params Type[] components)
+    internal static RectTransform Place(string name, Transform parent, float x, float y, float width, float height, params Type[] components)
     {
         GameObject obj = new GameObject(name, typeof(RectTransform));
         foreach (Type component in components) obj.AddComponent(component);
@@ -48,7 +66,7 @@ public class MainMenuController : MonoBehaviour
         return rect;
     }
 
-    static TextMeshProUGUI AddText(Transform parent, string value, float x, float y, float width, float height, float size, Color color)
+    internal static TextMeshProUGUI AddText(Transform parent, string value, float x, float y, float width, float height, float size, Color color)
     {
         RectTransform rect = Place("Label", parent, x, y, width, height, typeof(TextMeshProUGUI));
         TextMeshProUGUI text = rect.GetComponent<TextMeshProUGUI>();
@@ -94,7 +112,7 @@ public class MainMenuController : MonoBehaviour
     RectTransform OpenDialog(string title)
     {
         if (dialog != null) CloseDialog();
-        returnFocus = EventSystem.current?.currentSelectedGameObject;
+        returnFocus = selected;
         menuGroup.interactable = false;
         menuGroup.blocksRaycasts = false;
         RectTransform overlay = Place("Dialog", composition.parent, 0, 0, 1920, 1080, typeof(Image));

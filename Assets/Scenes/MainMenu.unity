@@ -939,6 +939,7 @@ GameObject:
   m_Component:
   - component: {fileID: 829023252}
   - component: {fileID: 829023251}
+  - component: {fileID: 829023253}
   m_Layer: 0
   m_Name: MenuManager
   m_TagString: Untagged
@@ -959,9 +960,34 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MainMenuController
   composition: {fileID: 2100000001}
+  keyboardHint: {fileID: 2100000223}
+  title: {fileID: 2100000023}
+  subtitle: {fileID: 2100000033}
+  commands:
+  - {fileID: 2100000044}
+  - {fileID: 2100000074}
+  - {fileID: 2100000104}
+  - {fileID: 2100000134}
+  - {fileID: 2100000164}
+  - {fileID: 2100000194}
   gameplaySceneName: SolarSystem
   enemyTestSceneName: EnemyMovement_Test
   enemyStressTestSceneName: SampleScene
+--- !u!114 &829023253
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 829023250}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 255d19d66fb143bd896b0f045180572a, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::MenuRadar
+  objectTarget: {fileID: 2100000271}
+  debrisTarget: {fileID: 2100000291}
+  shipTarget: {fileID: 2100000281}
 --- !u!4 &829023252
 Transform:
   m_ObjectHideFlags: 0
@@ -2066,7 +2092,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &2100000011
 RectTransform:
   m_ObjectHideFlags: 0
@@ -4629,7 +4655,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &2100000231
 RectTransform:
   m_ObjectHideFlags: 0
@@ -4899,7 +4925,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &2100000251
 RectTransform:
   m_ObjectHideFlags: 0

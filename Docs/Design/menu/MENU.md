@@ -1,18 +1,17 @@
 # Neptune main menu
 
-[Current 1920 × 1080 reference](Reference.png) · [Earlier Figma design](https://www.figma.com/design/DDWDGdpOkBG1gAVOMygpPF/ERNEMETH?node-id=2-24)
+[Interactive console reference](https://www.figma.com/design/y6kPdhfVrBOyUFnXZ4nvCR?node-id=1-14) · [Play Mode capture](Console.png) · [Earlier simplified reference](Reference.png)
 
-The scene opens on a briefing for one human interceptor near Neptune. The contact's identity is unknown. The three map buttons inspect the ship, the Voyager debris and the unidentified object.
+Open MainMenu, the first enabled build scene. Its 1920 × 1080 Canvas scales with the screen. The Neptune briefing keeps the original title, subtitle, six commands, keyboard hint and three contact hit areas. The static chart, development and quit buttons are inactive. Their original assets and methods remain available. Runtime layers appear in Play Mode.
 
-| Element | Scene layout at reference resolution |
-|---|---|
-| Title and subtitle | Left edge 150 px. Title 102 px and subtitle 24 px. Final typeface pending. |
-| Main commands | 440 × 62 px. First row starts at (150, 410). Rows advance by 78 px. |
-| Order | Iniciar História, Declarar Guerra, Almanaque, Configurações, Manual, Créditos |
-| Interaction | Text list with fine dividers. Hover and keyboard selection shade the row. Press darkens or brightens the fill. Enter activates and Esc closes a panel. |
-| Artwork | NeptuneMenuChart.png, 1920 × 1080. Planet, orbit rings, moons and marker callouts share one static illustration. Buttons, titles and hit areas are scene objects. |
-| Footer | Keyboard hint plus development and quit actions. |
+## Editing
 
-The proposed palette uses space #08111C, panel #0E1A28, line #2A3A4D, text #D8DEE6, secondary text #7D8A9A, human #7E9CB5, focus #A9C2D6, contact #B8733F, alarm #C8252C and alarm background #2A0A0D. The supplied illustration retains its original local highlights. The earlier Figma file documents the first iteration. A Figma link for the simplified design has not been supplied.
+- On MenuManager, MainMenuController owns the palette, console labels and signal pulse. Edit the heading, keyboard hint and six command labels directly on their TextMesh Pro objects under Canvas / Neptune briefing. Keep the buttons ordered as Story, War, Almanac, Settings, Manual, Credits.
+- MenuRadar owns the scan period, echo attack and decay, sector pulse, parallax, contact labels and planetary shading. The menu reuses OrbitalSky with independent material parameters. MenuRadar.shader draws only the menu's disk, rings, bearing marks and sweep. The map and tactical camera are independent.
+- CommandMenuButton applies focus styling to each existing button. The EventSystem starts on Story. Pointer entry selects the row. Up and Down wrap through the six commands. Enter submits. Escape closes the existing panels.
+- The intercepted signal and −63 dBm are authored briefing content. The animated bars do not measure a live connection. The unknown object and debris fade between sweeps while the interceptor stays visible. Click any of the three to inspect it.
+- Story sets GameLaunchContext.Mode to Story and loads SolarSystem. Declare War retains the skirmish information panel and Free Mode link. Display settings, almanac, manual and credits retain their existing panels.
 
-To edit the home screen, open MainMenu and expand Canvas / Neptune briefing. Legacy children on the same canvas are inactive. Information panels are created when opened.
+## Visual checks
+
+Run at 1920 × 1080 and 1280 × 720. Move the cursor across the chart and inspect the independent depth shifts. Watch one 8-second revolution. Verify that both echoes brighten at the beam and dim smoothly. Check cyan selection and the orange War exception, open a contact and close it, then submit Story.
